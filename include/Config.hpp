@@ -33,6 +33,7 @@ namespace Surgeon {
         bool everyone = true, vips = false, subs = false;
         bool protectRanked = true, beatLeader = true, scoreSaber = true, accSaber = true;
         bool bitEffects = true, subEffects = true, followEffects = true, raidEffects = true;
+        bool ownRewards = false; // the channel point rewards have moved to this mod's own names
         bool replies = true; // write in chat, when signed in
 
         Config();

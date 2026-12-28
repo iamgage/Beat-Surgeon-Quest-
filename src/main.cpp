@@ -32,5 +32,6 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     if (Surgeon::config.connect && !Surgeon::config.channel.empty())
         Surgeon::Twitch::Connect(Surgeon::config.channel);
     Surgeon::Account::Start();
+    Surgeon::WatchGame();
     logger.info("Beat Surgeon {} loaded", VERSION);
 }

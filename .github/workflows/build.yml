@@ -4,11 +4,48 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+# only the release job below may change anything
 permissions:
-  contents: write
+  contents: read
 jobs:
+  tls:
+    name: TLS library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: cache
+        with: { path: tls, key: "tls-${{ hashFiles('tools/tls.sh') }}" }
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        if: steps.cache.outputs.cache-hit != 'true'
+        id: ndk
+        with: { ndk-version: r27c }
+      - uses: seanmiddleditch/gha-setup-ninja@96bed6edff20d1dd61ecff9b75cc519d516e6401 # v5
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/tls.sh "${{ steps.ndk.outputs.ndk-path }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: tls, path: tls }
+  vault:
+    name: Login encryption on Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Test it in an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image='system-images;android-32;google_apis;x86_64'
+          yes | sdkmanager "$image" emulator platform-tools >/dev/null 2>&1 || true
+          echo no | avdmanager create avd -n t -k "$image" >/dev/null
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/tmp/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -20 /tmp/emulator.log; exit 1; }
+          sleep 5; test/vault/run.sh
   build:
     name: Beat Saber ${{ matrix.game }}
+    needs: tls
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -19,10 +56,13 @@ jobs:
           - { game: 1.47.0, full: 1.47.0_38915, ndk: '' }
     env: { GH_TOKEN: '${{ github.token }}', GAME: '${{ matrix.game }}', FULL: '${{ matrix.full }}' }
     steps:
-      - uses: actions/checkout@v4
-      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: seanmiddleditch/gha-setup-ninja@96bed6edff20d1dd61ecff9b75cc519d516e6401 # v5
       - run: tools/setup.sh "$GAME"
-      - uses: nttld/setup-ndk@v1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: tls, path: tls }
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
         if: matrix.ndk != ''
         id: ndk
         with: { ndk-version: '${{ matrix.ndk }}', link-to-sdk: true }
@@ -39,17 +79,13 @@ jobs:
           cd "$GITHUB_WORKSPACE" && { qpm restore --update || qpm restore; }
       - name: Get the libraries (qpm2)
         if: matrix.ndk == ''
-        uses: Fernthedev/qpm-action@v2
+        uses: Fernthedev/qpm-action@43734b515735d7baebddb3098c8f20e61b837e48 # v2
         with: { workflow_token: '${{ github.token }}', restore: true, cache: true, resolve_ndk: true }
-      - name: Get curl (qpm2)
+      - name: Find the NDK (qpm2)
         if: matrix.ndk == ''
         run: |
           ndk=$(cat ndkpath.txt 2>/dev/null || true); [ -d "$ndk" ] || ndk=$(qpm2 ndk resolve 2>/dev/null | tail -1); [ -d "$ndk" ] || ndk="$ANDROID_NDK_HOME"
           echo "NDK $ndk"; echo "NDK=$ndk" >> "$GITHUB_ENV"
-          curl -sfL --retry 3 -o extern/libs/libcurl.a https://github.com/darknight1050/openssl-curl-android/releases/download/v8.5.0/libcurl.a
-          echo "79f931c1eabdf5cdfa4be6c55110dff3048aaef004539a040f4c22a1309f9b17  extern/libs/libcurl.a" | sha256sum -c
-          git clone -q --depth 1 -b curl-8_5_0 https://github.com/curl/curl /tmp/curl
-          mkdir -p extern/includes/libcurl && cp -r /tmp/curl/include/curl extern/includes/libcurl/shared
       - name: Build
         run: |
           cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static \
@@ -62,9 +98,10 @@ jobs:
         continue-on-error: true # someone else's server being down shouldn't stop a build
         run: |
           sudo apt-get update -qq; sudo apt-get install -y qemu-user >/dev/null
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" -std=c++20 -static -DVERSION='"test"' -Itest/stub -Iinclude -Iextern/includes test/net.cpp src/Net.cpp extern/libs/libcurl.a -lz -ldl -Wl,--wrap=curl_easy_perform -o /tmp/net
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" -std=c++20 -static -DVERSION='"test"' -Itest/stub -Iinclude -Itls/include test/net.cpp src/Net.cpp tls/libcurl.a tls/libssl.a tls/libcrypto.a -lz -ldl -Wl,--wrap=curl_easy_perform -o /tmp/net
           sudo mkdir -p /system/etc/security/cacerts && sudo cp -L /etc/ssl/certs/*.pem /system/etc/security/cacerts/
           for h in phoenixblaze0.duckdns.org api.twitch.tv api.beatleader.com scoresaber.com api.accsaberreloaded.com wrong.host.badssl.com self-signed.badssl.com; do ADDRESSES="$ADDRESSES $h:443:$(getent ahostsv4 $h | awk 'NR==1{print $1}')"; done
+          irc=$(getent ahostsv4 irc.chat.twitch.tv | awk 'NR==1{print $1}'); ADDRESSES="$ADDRESSES irc.chat.twitch.tv:6697:$irc fake-chat.test:6697:$irc"
           ADDRESSES="$ADDRESSES" qemu-aarch64 /tmp/net
       - name: Check that ranked maps are recognised
         if: matrix.game == '1.40.8'
@@ -92,14 +129,21 @@ jobs:
         run: |
           python3 tools/check.py BeatSurgeon.qmod "$FULL" "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
             "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/24" $(ls extern/libs/libsl2.so extern/libs/*scotland2.so 2>/dev/null | grep -v paper)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'BeatSurgeon-Quest-${{ matrix.game }}', path: BeatSurgeon.qmod }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'symbols-${{ matrix.game }}', path: symbols.so }
-      - name: Attach the qmod to the release
-        if: github.event_name == 'release'
-        run: |
-          for i in $(seq 12); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 10; done
-          cp BeatSurgeon.qmod "BeatSurgeon-Quest-$GAME.qmod"
-          gh release upload "$TAG" "BeatSurgeon-Quest-$GAME.qmod" --clobber
-        env: { TAG: '${{ github.event.release.tag_name }}' }
+  release:
+    name: Attach the files to the release
+    if: github.event_name == 'release'
+    needs: [build, vault]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { pattern: BeatSurgeon-Quest-*, path: files }
+      - run: |
+          for f in files/*/BeatSurgeon.qmod; do cp "$f" "$(basename "$(dirname "$f")").qmod"; done
+          gh release upload "$TAG" BeatSurgeon-Quest-*.qmod --clobber --repo "$GITHUB_REPOSITORY"
+        env: { TAG: '${{ github.event.release.tag_name }}', GH_TOKEN: '${{ github.token }}' }

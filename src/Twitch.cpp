@@ -2,9 +2,7 @@
 
 #include "Twitch.hpp"
 
-#include <netdb.h>
 #include <sys/socket.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -18,6 +16,7 @@
 
 #include "Chat.hpp"
 #include "Events.hpp"
+#include "Net.hpp"
 #include "main.hpp"
 
 namespace Surgeon::Twitch {
@@ -35,17 +34,6 @@ namespace Surgeon::Twitch {
                 status = std::move(text);
             }
             Later(RefreshMenus);
-        }
-
-        bool Send(int s, std::string const& data) {
-            size_t at = 0;
-            while (at < data.size()) {
-                ssize_t sent = send(s, data.data() + at, data.size() - at, MSG_NOSIGNAL);
-                if (sent <= 0)
-                    return false;
-                at += (size_t) sent;
-            }
-            return true;
         }
 
         // Twitch writes spaces and a few others differently in tags
@@ -114,46 +102,23 @@ namespace Surgeon::Twitch {
             m.sub = tags["subscriber"] == "1" || badges.find(",founder/") != std::string::npos;
             if (int bits = std::atoi(tags["bits"].c_str()); bits > 0 && !Elsewhere(tags))
                 Later([bits]() { Events::Add(Events::Bits(bits)); });
-            if (m.text.find('!') != std::string::npos)
+            if (m.text[0] == '!')
                 Later([m]() { Chat::Handle(m); });
         }
 
-        int Dial() {
-            addrinfo hints{}, *found = nullptr;
-            hints.ai_socktype = SOCK_STREAM;
-            hints.ai_family = AF_UNSPEC;
-            if (getaddrinfo("irc.chat.twitch.tv", "6667", &hints, &found) != 0)
-                return -1;
-            int s = -1;
-            for (auto at = found; at; at = at->ai_next) {
-                s = socket(at->ai_family, at->ai_socktype, at->ai_protocol);
-                if (s < 0)
-                    continue;
-                timeval wait{60, 0};
-                setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
-                setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &wait, sizeof wait);
-                if (connect(s, at->ai_addr, at->ai_addrlen) == 0)
-                    break;
-                close(s);
-                s = -1;
-            }
-            freeaddrinfo(found);
-            return s;
-        }
-
         // Reads until the connection drops. True when it had joined the channel.
-        bool Listen(int s, std::string const& channel, int mine) {
+        bool Listen(Net::Line& connection, std::string const& channel, int mine) {
             std::mt19937 random(std::random_device{}());
-            if (!Send(s, "CAP REQ :twitch.tv/tags twitch.tv/commands\r\nPASS SCHMOOPIIE\r\nNICK justinfan" + std::to_string(10000 + random() % 80000) + "\r\nJOIN #" + channel + "\r\n"))
+            if (!connection.Send("CAP REQ :twitch.tv/tags twitch.tv/commands\r\nPASS SCHMOOPIIE\r\nNICK justinfan" + std::to_string(10000 + random() % 80000) + "\r\nJOIN #" + channel + "\r\n"))
                 return false;
             bool joined = false, asked = false;
             std::string buffer;
             char part[4096];
             while (mine == turn) {
-                ssize_t got = recv(s, part, sizeof part, 0);
-                if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && !asked) {
+                int got = connection.Read(part, sizeof part, 60);
+                if (got == 0 && !asked) {
                     // a quiet chat is normal, so ask Twitch if it is still there before giving up on it
-                    if (!Send(s, "PING :surgeon\r\n"))
+                    if (!connection.Send("PING :surgeon\r\n"))
                         break;
                     asked = true;
                     continue;
@@ -167,7 +132,7 @@ namespace Surgeon::Twitch {
                     if (line.empty())
                         continue;
                     if (line.starts_with("PING"))
-                        Send(s, "PONG" + line.substr(4) + "\r\n");
+                        connection.Send("PONG" + line.substr(4) + "\r\n");
                     else if (!joined && line.find(" ROOMSTATE #") != std::string::npos) { // only sent for channels that exist
                         joined = true;
                         logger.info("Reading the chat of {}", channel);
@@ -186,8 +151,9 @@ namespace Surgeon::Twitch {
         void Run(std::string channel, int mine) {
             int wait = 2;
             while (mine == turn) {
-                int s = Dial();
-                if (s >= 0) {
+                Net::Line connection;
+                if (connection.Open("irc.chat.twitch.tv", 6697)) {
+                    int s = connection.Socket();
                     bool current;
                     {
                         std::lock_guard guard(lock);
@@ -195,12 +161,11 @@ namespace Surgeon::Twitch {
                         if (current)
                             openSocket = s;
                     }
-                    if (current && Listen(s, channel, mine))
+                    if (current && Listen(connection, channel, mine))
                         wait = 2;
                     std::lock_guard guard(lock);
                     if (openSocket == s)
                         openSocket = -1;
-                    close(s);
                 }
                 if (mine != turn)
                     return;
@@ -233,7 +198,13 @@ namespace Surgeon::Twitch {
         return fits ? text : "";
     }
 
-    void Connect(std::string const& channel) {
+    void Connect(std::string const& wanted) {
+        auto channel = Clean(wanted); // it goes into the connection, so nothing else than a name may
+        if (channel.empty()) {
+            Stop("That is not a channel name");
+            RefreshMenus();
+            return;
+        }
         int mine = Stop("Connecting to " + channel);
         std::thread([channel, mine]() { Guard("Reading chat", [&]() { Run(channel, mine); }); }).detach();
         RefreshMenus();

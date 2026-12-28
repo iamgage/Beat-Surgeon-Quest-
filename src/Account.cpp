@@ -8,14 +8,13 @@
 #include <condition_variable>
 #include <ctime>
 #include <deque>
-#include <filesystem>
+#include <iterator>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <random>
 #include <set>
-#include <sstream>
-#include <sys/stat.h>
+#include <unistd.h>
 #include <thread>
 
 #include "Chat.hpp"
@@ -24,6 +23,7 @@
 #include "Net.hpp"
 #include "Supporter.hpp"
 #include "Twitch.hpp"
+#include "Vault.hpp"
 #include "main.hpp"
 
 #include "UnityEngine/Application.hpp"
@@ -40,21 +40,24 @@ namespace Surgeon::Account {
         constexpr char const* Server = "https://phoenixblaze0.duckdns.org";
         constexpr char const* Helix = "https://api.twitch.tv/helix/";
         constexpr char const* ClientId = "dyq6orcrvl9cxd8d1usx6rtczt3tfb"; // Beat Surgeon's public id at Twitch
-        // The game's private folder, which other apps can't read
-        constexpr char const* File = "/data/data/com.beatgames.beatsaber/files/beat-surgeon-login.json";
+        // Versions before 1.2 kept the login here without encryption
+        constexpr char const* OldFile = "/data/data/com.beatgames.beatsaber/files/beat-surgeon-login.json";
 
         struct Reward { bool on; int cost, cooldown; };
         using Rewards = std::array<Reward, CommandCount>;
+        constexpr char const* PcTitle = "Beat Saber : "; // what the PC mod uses, and this one did before 1.2
+        // Like on PC
+        constexpr char const* Scopes[] = {"moderator:read:followers", "channel:read:subscriptions", "user:read:chat"};
         struct Text { char const *title, *prompt; };
         constexpr std::array<Text, CommandCount> Texts{{
-            {"Beat Saber : Rainbow Notes", "(Only works if playing a map) Turns notes RGB for 30 seconds."},
-            {"Beat Saber : Disappearing Arrows", "(Only works if playing a map) Enables Disappearing Arrows for 30 seconds."},
-            {"Beat Saber : Ghost Notes", "(Only works if playing a map) Enables Ghost Notes for 30 seconds."},
-            {"Beat Saber : Bomb Note", "(Only works if playing a map) Turns a random Note into a Bomb until cut (Does not effect score)"},
-            {"Beat Saber : Faster Song", "(Only works if playing a map) Enables Faster Song for 30 seconds. Will disable score submission"},
-            {"Beat Saber : SuperFast Song", "(Only works if playing a map) Enables SuperFast Song for 30 seconds. Will disable score submission"},
-            {"Beat Saber : Slower Song", "(Only works if playing a map) Enables Slower song for 30 seconds. Will disable score submission"},
-            {"Beat Saber : Flashbang", "(Only works if playing a map) Deploy an Environmental Flashbang that fades over 3 seconds."},
+            {"Beat Saber Quest : Rainbow Notes", "(Only works if playing a map) Turns notes RGB for 30 seconds."},
+            {"Beat Saber Quest : Disappearing Arrows", "(Only works if playing a map) Enables Disappearing Arrows for 30 seconds."},
+            {"Beat Saber Quest : Ghost Notes", "(Only works if playing a map) Enables Ghost Notes for 30 seconds."},
+            {"Beat Saber Quest : Bomb Note", "(Only works if playing a map) Turns a random Note into a Bomb until cut (Does not effect score)"},
+            {"Beat Saber Quest : Faster Song", "(Only works if playing a map) Enables Faster Song for 30 seconds. Will disable score submission"},
+            {"Beat Saber Quest : SuperFast Song", "(Only works if playing a map) Enables SuperFast Song for 30 seconds. Will disable score submission"},
+            {"Beat Saber Quest : Slower Song", "(Only works if playing a map) Enables Slower song for 30 seconds. Will disable score submission"},
+            {"Beat Saber Quest : Flashbang", "(Only works if playing a map) Deploy an Environmental Flashbang that fades over 3 seconds."},
         }};
 
         // Shared between the game and the login's thread
@@ -64,17 +67,21 @@ namespace Surgeon::Account {
         std::string status = "Not signed in";
         bool signedIn = false;
         int64_t supporterUntil = 0;
+        std::string shownLogin;
+        bool closed = false; // rewards are off, the game may close
 
         // Only used by the login's thread
         std::string access, refresh, userId, login;
+        bool kept = true; // the login could be saved
         int64_t expires = 0;
         Clock::time_point lastRefresh{}, nextPass{}, nextFollows{}, nextPoints{}, syncAt{};
-        bool syncWanted = false, syncOff = false, followsKnown = false;
+        bool syncWanted = false, followsKnown = false, away = false, moveRewards = false;
         std::string loginState;
         int loginTries = 0;
         Rewards wanted{};
+        bool wantFollows = true;
         std::map<int, std::string> rewardIds;        // the ones that are switched on
-        std::map<std::string, std::string> handled;  // redemption to how it ended, empty while it runs
+        std::map<std::string, std::pair<std::string, std::string>> handled; // redemption to how it ended (empty while it runs) and what to say about it
         std::set<std::string> followers;
         std::string newestFollow;
         std::map<std::string, std::pair<bool, Clock::time_point>> viewers;
@@ -94,6 +101,7 @@ namespace Surgeon::Account {
                 std::lock_guard guard(lock);
                 status = std::move(text);
                 signedIn = !access.empty();
+                shownLogin = signedIn ? login : "";
             }
             Later(RefreshMenus);
         }
@@ -105,7 +113,7 @@ namespace Surgeon::Account {
                 std::lock_guard guard(lock);
                 supporter = supporterUntil > Seconds();
             }
-            Show("Signed in as " + login + (supporter ? ", Beat Surgeon supporter" : "") + (problem.empty() ? "" : ". " + problem));
+            Show("Signed in as " + login + (supporter ? ", Beat Surgeon supporter" : "") + (problem.empty() ? "" : ". " + problem) + (kept ? "" : ". This headset could not save the login safely, so sign in again next time"));
         }
 
         std::string Word(Value const& from, char const* key) {
@@ -150,40 +158,46 @@ namespace Surgeon::Account {
         }
 
         void Store() {
-            std::error_code error;
+            unlink(OldFile);
             if (refresh.empty()) {
-                std::filesystem::remove(File, error);
+                Vault::Clear();
                 return;
             }
-            std::filesystem::create_directories(std::filesystem::path(File).parent_path(), error);
-            std::ofstream out(File, std::ios::trunc);
-            chmod(File, S_IRUSR | S_IWUSR);
-            out << Json([](auto& w) {
+            auto text = Json([](auto& w) {
                 Put(w, "access", access);
                 Put(w, "refresh", refresh);
                 w.Key("expires");
                 w.Int64(expires);
             });
-            if (!out)
-                logger.warn("Could not keep the login");
+            kept = Vault::Write(text);
+            Vault::Wipe(text);
         }
 
         void Load() {
-            std::ifstream in(File);
-            std::stringstream text;
-            text << in.rdbuf();
+            auto text = Vault::Read();
+            bool old = false;
+            if (!text) {
+                std::ifstream in(OldFile);
+                if (!in)
+                    return;
+                text.emplace(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                old = true;
+            }
             rapidjson::Document d;
-            d.Parse(text.str().c_str());
-            if (d.HasParseError() || !d.IsObject())
-                return;
-            access = Word(d, "access");
-            refresh = Word(d, "refresh");
-            expires = Number(d, "expires");
+            d.Parse(text->c_str());
+            Vault::Wipe(*text);
+            if (!d.HasParseError() && d.IsObject()) {
+                access = Word(d, "access");
+                refresh = Word(d, "refresh");
+                expires = Number(d, "expires");
+            }
+            if (old)
+                Store(); // encrypts it and deletes the old file
         }
 
         void Clear() {
-            access.clear();
-            refresh.clear();
+            Vault::Wipe(access);
+            Vault::Wipe(refresh);
             userId.clear();
             login.clear();
             expires = 0;
@@ -249,7 +263,28 @@ namespace Surgeon::Account {
             return Fresh() ? Net::Send("GET", Server + path, {"Authorization: Bearer " + access}) : Net::Reply{};
         }
 
+        // False when the login misses permissions that this mod needs
+        bool Allowed() {
+            auto reply = Net::Send("GET", "https://id.twitch.tv/oauth2/validate", {"Authorization: OAuth " + access});
+            rapidjson::Document d;
+            d.Parse(reply.body.c_str());
+            if (!reply.Good() || d.HasParseError() || !d.IsObject() || !d.HasMember("scopes") || !d["scopes"].IsArray())
+                return true; // a login that ran out is noticed and renewed by the next request
+            for (auto wantedScope : Scopes)
+                if (std::none_of(d["scopes"].Begin(), d["scopes"].End(), [&](auto& scope) { return scope.IsString() && std::string(scope.GetString()) == wantedScope; }))
+                    return false;
+            return true;
+        }
+
         void WhoAmI() {
+            if (!Fresh())
+                return;
+            if (!Allowed()) {
+                Clear();
+                Store();
+                Show("Beat Surgeon needs more permissions than your saved login has. Connect Twitch again");
+                return;
+            }
             rapidjson::Document d;
             auto reply = Twitch("GET", "users");
             auto list = List(d, reply.body);
@@ -261,8 +296,8 @@ namespace Surgeon::Account {
             nextPass = nextFollows = nextPoints = {};
             Later([name = login]() {
                 SyncRewards(false);
-                if (!config.channel.empty())
-                    return;
+                if (config.channel == name && config.connect)
+                    return; // commands, events and replies all belong to the signed in channel, like on PC
                 config.channel = name;
                 config.connect = true;
                 config.Save();
@@ -293,6 +328,10 @@ namespace Surgeon::Account {
 
         void Follows() {
             nextFollows = Clock::now() + seconds(10);
+            if (!wantFollows) {
+                followsKnown = false; // whoever follows until it is on again is not news then
+                return;
+            }
             auto reply = Twitch("GET", "channels/followers?first=20&broadcaster_id=" + userId);
             rapidjson::Document d;
             auto list = List(d, reply.body);
@@ -338,9 +377,14 @@ namespace Surgeon::Account {
                     if (Word(one, "title") == Texts[i].title)
                         have = &one;
                 bool wasOn = have && Flag(*have, "is_enabled");
-                if (!want.on) {
-                    rewardIds.erase(i);
-                    if (wasOn && syncOff)
+                if (moveRewards && want.on) // once: this one was made by an older version under the PC mod's name
+                    for (auto& one : list->GetArray())
+                        if (Word(one, "title") == PcTitle + std::string(Texts[i].title).substr(std::string("Beat Saber Quest : ").size()) && Flag(one, "is_enabled"))
+                            Twitch("PATCH", path + "&id=" + Word(one, "id"), "{\"is_enabled\":false}");
+                if (!want.on || away) {
+                    if (!want.on)
+                        rewardIds.erase(i);
+                    if (wasOn)
                         Twitch("PATCH", path + "&id=" + Word(*have, "id"), "{\"is_enabled\":false}");
                     continue;
                 }
@@ -365,19 +409,30 @@ namespace Surgeon::Account {
                 else
                     problem = std::string("Twitch would not add the reward for ") + Commands[i].label;
             }
-            syncOff = false;
+            if (moveRewards) {
+                moveRewards = false;
+                Later([]() {
+                    config.ownRewards = true;
+                    config.Save();
+                });
+            }
             ShowAccount();
         }
 
-        void Settle(std::string const& id, std::string const& reward, std::string const& how) {
-            handled[id] = how;
-            Twitch("PATCH", "channel_points/custom_rewards/redemptions?broadcaster_id=" + userId + "&reward_id=" + reward + "&id=" + id, "{\"status\":\"" + how + "\"}");
+        // Chat only hears about a refund that Twitch really made
+        void Settle(std::string const& id, std::string const& reward, std::string const& how, std::string const& refund = "") {
+            handled[id] = {how, refund};
+            auto reply = Twitch("PATCH", "channel_points/custom_rewards/redemptions?broadcaster_id=" + userId + "&reward_id=" + reward + "&id=" + id, "{\"status\":\"" + how + "\"}");
+            if (reply.Good() && !refund.empty()) {
+                handled[id].second.clear();
+                Later([refund]() { Say(refund); });
+            }
         }
 
         void Points() {
             nextPoints = Clock::now() + seconds(3);
             if (handled.size() > 2000)
-                std::erase_if(handled, [](auto& one) { return !one.second.empty(); });
+                std::erase_if(handled, [](auto& one) { return !one.second.first.empty(); });
             for (auto [which, reward] : std::map(rewardIds)) {
                 auto reply = Twitch("GET", "channel_points/custom_rewards/redemptions?status=UNFULFILLED&sort=OLDEST&first=50&broadcaster_id=" + userId + "&reward_id=" + reward);
                 rapidjson::Document d;
@@ -393,17 +448,16 @@ namespace Surgeon::Account {
                     if (id.empty())
                         continue;
                     if (auto it = handled.find(id); it != handled.end()) {
-                        if (!it->second.empty())
-                            Settle(id, reward, it->second); // telling Twitch failed the last time
+                        if (auto done = it->second; !done.first.empty())
+                            Settle(id, reward, done.first, done.second); // telling Twitch failed the last time
                         continue;
                     }
-                    handled[id] = "";
+                    handled[id] = {};
                     Later([id, name, which = (Command) which, reward = reward]() {
                         std::string why = "something went wrong";
                         Guard("A channel point reward", [&]() { why = Chat::Redeem(which, name); });
-                        if (!why.empty())
-                            Say("Refunded " + name + " for !" + Commands[which].key + " (" + why + ").");
-                        Do([id, reward, good = why.empty()]() { Settle(id, reward, good ? "FULFILLED" : "CANCELED"); });
+                        auto refund = why.empty() ? "" : "Refunded " + name + " for !" + Commands[which].key + " (" + why + ").";
+                        Do([id, reward, refund]() { Settle(id, reward, refund.empty() ? "FULFILLED" : "CANCELED", refund); });
                     });
                 }
             }
@@ -446,11 +500,11 @@ namespace Surgeon::Account {
             }
             if (now >= nextPass)
                 CheckPass();
-            if (syncWanted && now >= syncAt)
+            if (syncWanted && now >= syncAt && !away)
                 Sync();
             if (now >= nextFollows)
                 Follows();
-            if (now >= nextPoints && !rewardIds.empty())
+            if (now >= nextPoints && !rewardIds.empty() && !away)
                 Points();
         }
 
@@ -498,6 +552,10 @@ namespace Surgeon::Account {
             loginState.clear();
             for (auto& [which, id] : rewardIds) // nobody would answer them any more
                 Twitch("PATCH", "channel_points/custom_rewards?broadcaster_id=" + userId + "&id=" + id, "{\"is_enabled\":false}");
+            if (!access.empty()) {
+                auto reply = Net::Send("POST", "https://id.twitch.tv/oauth2/revoke", {}, std::string("client_id=") + ClientId + "&token=" + Net::Escape(access), "application/x-www-form-urlencoded");
+                logger.info("Ending the login at Twitch: {}", reply.status);
+            }
             Clear();
             Store();
             Show("Not signed in");
@@ -512,6 +570,37 @@ namespace Surgeon::Account {
     bool SignedIn() {
         std::lock_guard guard(lock);
         return signedIn;
+    }
+
+    std::string Login() {
+        std::lock_guard guard(lock);
+        return shownLogin;
+    }
+
+    void Away(bool to) {
+        Do([to]() {
+            away = to;
+            if (!away) {
+                syncWanted = true; // switches them on again
+                syncAt = Clock::now();
+                return;
+            }
+            for (auto& [which, id] : rewardIds)
+                Twitch("PATCH", "channel_points/custom_rewards?broadcaster_id=" + userId + "&id=" + id, "{\"is_enabled\":false}");
+        });
+    }
+
+    void Quit() {
+        Away(true);
+        Do([]() {
+            {
+                std::lock_guard guard(lock);
+                closed = true;
+            }
+            wake.notify_all();
+        });
+        std::unique_lock guard(lock);
+        wake.wait_for(guard, seconds(2), []() { return closed; });
     }
 
     bool Supporter() {
@@ -530,6 +619,10 @@ namespace Surgeon::Account {
                 rapidjson::Document d;
                 d.Parse(reply.body.c_str());
                 auto source = d.HasParseError() ? "" : Word(d, "source");
+                if (!reply.Good() && reply.status != 404) { // the server could not say, so ask again next time
+                    Later([answer]() { answer(false); });
+                    return;
+                }
                 bool good = reply.Good() && !d.HasParseError() && Flag(d, "isSupporter") && Number(d, "tier") >= 1 && (source == "patreon" || source == "both");
                 if (viewers.size() > 500)
                     viewers.clear();
@@ -543,16 +636,18 @@ namespace Surgeon::Account {
         Rewards now;
         for (int i = 0; i < CommandCount; i++)
             now[i] = {config.points[i], config.cost[i], config.cooldown[i]};
-        Do([now, changed]() {
+        Do([now, changed, follows = config.followEffects, move = !config.ownRewards]() {
             wanted = now;
-            syncOff |= changed;
+            wantFollows = follows;
+            moveRewards = move;
             syncWanted = true;
             syncAt = Clock::now() + seconds(changed ? 2 : 0); // the player may still be pressing
         });
     }
 
     void Say(std::string message) {
-        if (!config.replies || !SignedIn())
+        std::erase_if(message, [](char c) { return c == '\r' || c == '\n'; });
+        if (!config.replies || !SignedIn() || config.channel != Login())
             return;
         Do([message]() {
             if (userId.empty())

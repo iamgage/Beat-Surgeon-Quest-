@@ -1,5 +1,6 @@
 #include "Supporter.hpp"
 
+#include <cctype>
 #include <vector>
 
 #include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
@@ -50,6 +51,14 @@ namespace Surgeon::Supporter {
         auto& sub = pass["sub"];
         if ((sub.IsString() ? std::string(sub.GetString()) : sub.IsInt64() ? std::to_string(sub.GetInt64()) : "") != userId)
             return {};
+        // a pass for another service, like Patreon, is not a pass for this Twitch account
+        if (auto provider = pass.FindMember("provider"); provider != pass.MemberEnd() && !provider->value.IsNull()) {
+            std::string name = provider->value.IsString() ? provider->value.GetString() : "?";
+            for (auto& c : name)
+                c = (char) std::tolower((unsigned char) c);
+            if (!name.empty() && name != "twitch")
+                return {};
+        }
         int tier = pass["tier"].GetInt();
         return tier < 0 || tier > 3 ? Pass{} : Pass{tier, pass["exp"].GetInt64()};
     }

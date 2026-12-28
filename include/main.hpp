@@ -26,6 +26,7 @@ namespace Surgeon {
 
     void InstallHooks();
     void RegisterMenus();
+    void WatchGame();
     // Shows the current settings and chat status again, if the menu is open
     void RefreshMenus();
 }

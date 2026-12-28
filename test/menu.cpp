@@ -17,7 +17,7 @@ namespace Surgeon {
     namespace Effects { bool demo = false; }
     namespace Chat { bool Paused() { return false; } void SetPaused(bool) {} }
     namespace Twitch { std::string Clean(std::string t) { return t; } void Connect(std::string const&) {} void Disconnect() {} std::string Status() { return "Reading the chat of phoenixblaze0"; } }
-    namespace Account { void SignIn() {} void SignOut() {} bool Supporter() { return supporter; } void SyncRewards(bool) {} std::string Status() { return "Signed in as phoenixblaze0. Channel points need a Twitch Affiliate or Partner channel"; } }
+    namespace Account { void SignIn() {} void SignOut() {} bool Supporter() { return supporter; } void SyncRewards(bool) {} std::string Login() { return ""; } std::string Status() { return "Signed in as phoenixblaze0. Channel points need a Twitch Affiliate or Partner channel"; } }
 }
 namespace Surgeon::Ui {
     struct Spot { int id; };

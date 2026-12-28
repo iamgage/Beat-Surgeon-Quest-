@@ -45,6 +45,7 @@
 #include "UnityEngine/Quaternion.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Resources.hpp"
+#include "UnityEngine/SceneManagement/Scene.hpp"
 #include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
 
@@ -69,7 +70,7 @@ namespace Surgeon::Effects {
             bool left;
             bool ghost = false, disappear = false, overlaysHidden = false;
             std::vector<MeshRenderer*> cubes, overlays;
-            GameObject* bomb = nullptr;
+            Transform* bomb = nullptr; // one of the bombs below
         };
         std::unordered_map<NoteControllerBase*, Note> notes;
 
@@ -86,24 +87,39 @@ namespace Surgeon::Effects {
         bool scaled = false;
 
         struct Light { TubeBloomPrePassLight* light; Color color; float power; };
-        std::vector<Light> lights;
+        std::vector<Light> lights; // the ones that are flashing
         float flashAge = -1;
+        bool flashSet = false;
 
         struct Text { SafePtrUnity<TMPro::TextMeshPro> text; Vector3 from, to; float age = 0; };
-        std::list<Text> texts;
+        std::list<Text> texts; // on their way
+
+        // Found or made once when a map starts, so nothing has to be searched, made or destroyed while playing
+        constexpr size_t BombPool = 4, TextPool = 8, TextMax = 12;
+        struct Stage {
+            bool ready = false;
+            SafePtrUnity<GameObject> root; // holds everything below, and takes it along when it goes
+            std::vector<SafePtrUnity<Transform>> bombs;
+            std::vector<SafePtrUnity<TMPro::TextMeshPro>> texts;
+            std::vector<SafePtrUnity<TubeBloomPrePassLight>> lights;
+            SafePtrUnity<BombExplosionEffect> explosion;
+            SafePtrUnity<NoteCutParticlesEffect> sparkler;
+            SafePtrUnity<TMPro::TMP_FontAsset> font;
+        } stage;
 
         struct Look { uint8_t r, g, b; int sparkles, pieces; };
         constexpr Look Looks[] = {
-            {200, 200, 210, 150, 60},  // 1 bit
-            {170, 80, 255, 250, 100},  // 100
-            {0, 235, 190, 350, 150},   // 1000
-            {50, 130, 255, 450, 200},  // 5000
-            {255, 60, 60, 600, 250},   // 10000
-            {190, 110, 255, 300, 120}, // sub
-            {255, 180, 40, 400, 200},  // raid
+            {200, 200, 210, 60, 15},  // 1 bit
+            {170, 80, 255, 70, 20},   // 100
+            {0, 235, 190, 85, 25},    // 1000
+            {50, 130, 255, 100, 32},  // 5000
+            {255, 60, 60, 120, 40},   // 10000
+            {190, 110, 255, 80, 25},  // sub
+            {255, 180, 40, 100, 30},  // raid
         };
         std::deque<int> sparkles; // looks for the next notes that are cut
-        SafePtrUnity<NoteCutParticlesEffect> sparkler;
+        constexpr float SprayPause = 0.12f; // at most about eight a second, whatever chat asks for
+        float sprayedAt = -1;
         std::deque<std::string> banners;
         float bannerWait = 0;
 
@@ -158,13 +174,23 @@ namespace Surgeon::Effects {
             }
         }
 
+        // The bomb of a note goes back to the others
+        void PutAway(Note& note) {
+            if (note.bomb)
+                for (auto& bomb : stage.bombs)
+                    if (bomb && bomb.ptr() == note.bomb) {
+                        bomb->get_gameObject()->SetActive(false);
+                        if (stage.root)
+                            bomb->SetParent(stage.root->get_transform(), false);
+                    }
+            note.bomb = nullptr;
+        }
+
         // Puts a note back the way the game made it
         void Restore(Note& note) {
             Show(note.cubes, true);
             Show(note.overlays, true);
-            if (note.bomb)
-                Object::Destroy(note.bomb);
-            note.bomb = nullptr;
+            PutAway(note);
         }
 
         void Forget(NoteControllerBase* controller) {
@@ -179,7 +205,15 @@ namespace Surgeon::Effects {
             }
         }
 
-        GameObject* MakeBomb(NoteControllerBase* note) {
+        template <class T>
+        T* FirstActive() {
+            for (auto one : Resources::FindObjectsOfTypeAll<T*>())
+                if (one && one->get_isActiveAndEnabled())
+                    return one;
+            return nullptr;
+        }
+
+        void MakeBombs(Transform* root) {
             for (auto prefab : Resources::FindObjectsOfTypeAll<BombNoteController*>()) {
                 if (!prefab)
                     continue;
@@ -187,41 +221,104 @@ namespace Surgeon::Effects {
                     auto renderer = filter ? filter->GetComponent<MeshRenderer*>() : nullptr;
                     if (!renderer || !filter->get_sharedMesh() || !renderer->get_sharedMaterial())
                         continue;
-                    auto bomb = GameObject::New_ctor("BeatSurgeonBomb");
-                    bomb->set_layer(note->get_gameObject()->get_layer());
-                    bomb->AddComponent<MeshFilter*>()->set_sharedMesh(filter->get_sharedMesh());
-                    bomb->AddComponent<MeshRenderer*>()->set_sharedMaterial(renderer->get_sharedMaterial());
-                    auto transform = bomb->get_transform();
-                    transform->SetParent(note->get_transform(), false);
-                    transform->set_localScale(filter->get_transform()->get_localScale());
-                    return bomb;
+                    for (size_t i = 0; i < BombPool; i++) {
+                        auto bomb = GameObject::New_ctor("BeatSurgeonBomb");
+                        bomb->SetActive(false);
+                        bomb->AddComponent<MeshFilter*>()->set_sharedMesh(filter->get_sharedMesh());
+                        bomb->AddComponent<MeshRenderer*>()->set_sharedMaterial(renderer->get_sharedMaterial());
+                        auto transform = bomb->get_transform();
+                        transform->SetParent(root, false);
+                        transform->set_localScale(filter->get_transform()->get_localScale());
+                        stage.bombs.emplace_back() = static_cast<Transform*>(transform);
+                    }
+                    return;
                 }
             }
             logger.warn("Found no bomb to copy");
-            return nullptr;
         }
 
-        void Say(std::string const& what, Vector3 where) {
-            TMPro::TMP_FontAsset* font = nullptr;
-            for (auto effect : Resources::FindObjectsOfTypeAll<FlyingScoreEffect*>())
-                if (effect && effect->_text && effect->_text->get_font()) {
-                    font = effect->_text->get_font();
-                    break;
-                }
-            if (!font)
-                for (auto any : Resources::FindObjectsOfTypeAll<TMPro::TMP_FontAsset*>())
-                    if (any && static_cast<std::string>(any->get_name()).find("Teko") != std::string::npos) {
-                        font = any;
-                        break;
-                    }
-            auto text = GameObject::New_ctor("BeatSurgeonText")->AddComponent<TMPro::TextMeshPro*>();
-            if (font)
-                text->set_font(font);
+        TMPro::TextMeshPro* MakeText() {
+            if (!stage.root)
+                return nullptr;
+            auto object = GameObject::New_ctor("BeatSurgeonText");
+            object->get_transform()->SetParent(stage.root->get_transform(), false);
+            TMPro::TextMeshPro* text = object->AddComponent<TMPro::TextMeshPro*>();
+            if (stage.font)
+                text->set_font(stage.font.ptr());
             text->get_rectTransform()->set_sizeDelta({12, 4});
             text->set_richText(false); // viewers write this
             text->set_enableWordWrapping(true);
             text->set_alignment(TMPro::TextAlignmentOptions::Center);
             text->set_fontSize(4);
+            object->SetActive(false);
+            stage.texts.emplace_back() = text;
+            return text;
+        }
+
+        void SetStage() {
+            stage.ready = true;
+            auto object = GameObject::New_ctor("BeatSurgeonStage");
+            stage.root = static_cast<GameObject*>(object);
+            MakeBombs(object->get_transform());
+            for (auto effect : Resources::FindObjectsOfTypeAll<FlyingScoreEffect*>())
+                if (effect && effect->_text && effect->_text->get_font()) {
+                    stage.font = static_cast<TMPro::TMP_FontAsset*>(effect->_text->get_font());
+                    break;
+                }
+            if (!stage.font)
+                for (auto any : Resources::FindObjectsOfTypeAll<TMPro::TMP_FontAsset*>())
+                    if (any && static_cast<std::string>(any->get_name()).find("Teko") != std::string::npos) {
+                        stage.font = any;
+                        break;
+                    }
+            for (size_t i = 0; i < TextPool; i++)
+                MakeText();
+            stage.explosion = FirstActive<BombExplosionEffect>();
+            stage.sparkler = FirstActive<NoteCutParticlesEffect>();
+            for (auto light : Resources::FindObjectsOfTypeAll<TubeBloomPrePassLight*>())
+                if (light && light->get_gameObject()->get_scene().IsValid()) // not the ones that are only templates
+                    stage.lights.emplace_back() = light;
+            logger.info("Ready with {} bombs, {} texts and {} lights", stage.bombs.size(), stage.texts.size(), stage.lights.size());
+        }
+
+        void ClearStage() {
+            if (stage.root)
+                Object::Destroy(stage.root.ptr());
+            stage = Stage();
+        }
+
+        Transform* TakeBomb(NoteControllerBase* note) {
+            for (auto& bomb : stage.bombs) {
+                if (!bomb || bomb->get_gameObject()->get_activeSelf())
+                    continue;
+                bomb->SetParent(note->get_transform(), false);
+                bomb->get_gameObject()->set_layer(note->get_gameObject()->get_layer());
+                bomb->get_gameObject()->SetActive(true);
+                return bomb.ptr();
+            }
+            return nullptr;
+        }
+
+        TMPro::TextMeshPro* TakeText() {
+            for (auto& text : stage.texts)
+                if (text && !text->get_gameObject()->get_activeSelf())
+                    return text.ptr();
+            if (stage.texts.size() < TextMax)
+                return MakeText();
+            // all of them are flying, so the oldest one ends early
+            while (!texts.empty()) {
+                auto oldest = texts.front().text;
+                texts.pop_front();
+                if (oldest)
+                    return oldest.ptr();
+            }
+            return nullptr;
+        }
+
+        void Say(std::string const& what, Vector3 where) {
+            auto text = TakeText();
+            if (!text)
+                return;
             text->set_text(what);
 
             Vector3 forward(0, 0, 1);
@@ -234,11 +331,9 @@ namespace Surgeon::Effects {
             Vector3 to(where.x + forward.x * TextDistance, where.y + 2, where.z + forward.z * TextDistance);
             text->get_transform()->set_position(from);
             text->get_transform()->set_rotation(Quaternion::LookRotation(forward, Vector3(0, 1, 0)));
-            if (texts.size() >= 12) {
-                if (texts.front().text)
-                    Object::Destroy(texts.front().text->get_gameObject());
-                texts.pop_front();
-            }
+            text->get_transform()->set_localScale({1, 1, 1});
+            text->set_color(Color(1, 0.92f, 0.016f, 1));
+            text->get_gameObject()->SetActive(true);
             auto& moving = texts.emplace_back();
             moving.text = text;
             moving.from = from;
@@ -252,7 +347,7 @@ namespace Surgeon::Effects {
                 t.age += passed;
                 float at = t.age / TextSeconds;
                 if (at >= 1) {
-                    Object::Destroy(t.text->get_gameObject());
+                    t.text->get_gameObject()->SetActive(false);
                     return true;
                 }
                 auto transform = t.text->get_transform();
@@ -271,6 +366,9 @@ namespace Surgeon::Effects {
                 return;
             flashAge += passed;
             float back = std::clamp((flashAge - FlashHold) / FlashFade, 0.0f, 1.0f);
+            if (back <= 0 && flashSet)
+                return; // full brightness is set once and stays
+            flashSet = true;
             for (auto& l : lights) {
                 l.light->set_color(Fade(Color(1, 1, 1, 1), l.color, back));
                 l.light->set_bloomFogIntensityMultiplier(l.power * (FlashPower + (1 - FlashPower) * back));
@@ -296,16 +394,13 @@ namespace Surgeon::Effects {
         void Spray(Vector3 where) {
             if (sparkles.empty())
                 return;
+            if (clock >= sprayedAt && clock - sprayedAt < SprayPause)
+                return; // the next note gets it
+            sprayedAt = clock;
             auto look = Looks[sparkles.front()];
             sparkles.pop_front();
-            if (!sparkler)
-                for (auto effect : Resources::FindObjectsOfTypeAll<NoteCutParticlesEffect*>())
-                    if (effect && effect->get_isActiveAndEnabled()) {
-                        sparkler = effect;
-                        break;
-                    }
-            if (sparkler)
-                sparkler->SpawnParticles(where, Vector3(1, 0, 0), Vector3(0, 1, 0), 10, Vector3(0, 0, 0), Color32(0, look.r, look.g, look.b, 255), look.sparkles, look.pieces, 1.5f);
+            if (stage.sparkler)
+                stage.sparkler->SpawnParticles(where, Vector3(1, 0, 0), Vector3(0, 1, 0), 10, Vector3(0, 0, 0), Color32(0, look.r, look.g, look.b, 255), look.sparkles, look.pieces, 1);
         }
 
         void NormalSpeed(AudioTimeSyncController* audio) {
@@ -322,10 +417,12 @@ namespace Surgeon::Effects {
             bombs.clear();
             lights.clear();
             texts.clear();
+            ClearStage();
             sparkles.clear();
             banners.clear();
             bannerWait = 0;
-            sparkler = nullptr;
+            sprayedAt = -1;
+            flashSet = false;
             bombNote = nullptr;
             rainbowLeft = colorLeft = disappearLeft = ghostLeft = speedLeft = 0;
             bombAge = bombWait = clock = 0;
@@ -407,13 +504,14 @@ namespace Surgeon::Effects {
 
     bool Flashbang() {
         if (lights.empty())
-            for (auto light : Resources::FindObjectsOfTypeAll<TubeBloomPrePassLight*>())
+            for (auto& light : stage.lights)
                 if (light && light->get_isActiveAndEnabled())
-                    lights.push_back({light, light->get_color(), light->get_bloomFogIntensityMultiplier()});
+                    lights.push_back({light.ptr(), light->get_color(), light->get_bloomFogIntensityMultiplier()});
         logger.info("Flashing {} lights", lights.size());
         if (lights.empty())
             return false;
         flashAge = 0;
+        flashSet = false;
         return true;
     }
 
@@ -470,6 +568,8 @@ namespace Surgeon::Effects {
     void AfterFrame(AudioTimeSyncController* audio) {
         if (!song || song.ptr() != audio)
             song = audio;
+        if (!stage.ready)
+            SetStage();
         if (audio->get_state().value__ != SongState::Playing.value__)
             return;
         float passed = Time::get_deltaTime(), now = audio->get_songTime();
@@ -544,7 +644,7 @@ namespace Surgeon::Effects {
             Paint(visuals, note.left ? leftColor : rightColor);
         if (bomb) {
             Collect(note, controller);
-            if ((note.bomb = MakeBomb(controller))) {
+            if ((note.bomb = TakeBomb(controller))) {
                 Show(note.cubes, false);
                 Show(note.overlays, false);
             }
@@ -584,16 +684,12 @@ namespace Surgeon::Effects {
             bombs.pop_front();
         if (auto it = notes.find(bombNote); it != notes.end() && it->second.bomb) {
             // the cube stays hidden, it is about to disappear anyway
-            Object::Destroy(it->second.bomb);
-            it->second.bomb = nullptr;
+            PutAway(it->second);
         }
         bombNote = nullptr;
         bombWait = BombPause;
-        for (auto effect : Resources::FindObjectsOfTypeAll<BombExplosionEffect*>())
-            if (effect && effect->get_isActiveAndEnabled()) {
-                effect->SpawnExplosion(where);
-                break;
-            }
+        if (stage.explosion)
+            stage.explosion->SpawnExplosion(where);
         if (!text.empty())
             Say(text, where);
     }

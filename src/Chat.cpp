@@ -5,6 +5,8 @@
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
+#include <deque>
+#include <functional>
 #include <optional>
 #include <sstream>
 #include <vector>
@@ -22,6 +24,13 @@ namespace Surgeon::Chat {
         using Clock = std::chrono::steady_clock;
         std::array<Clock::time_point, CommandCount> readyAt{};
         bool paused = false;
+
+        // Commands start one after another, three a second like on PC, so a busy chat can't pile them up in one frame
+        constexpr auto Pace = std::chrono::milliseconds(334);
+        constexpr size_t MaxWaiting = 90;
+        constexpr auto GlitterCooldown = std::chrono::seconds(10);
+        std::deque<std::function<void()>> waiting;
+        Clock::time_point nextStart{}, glitterReady{};
 
         std::string Lower(std::string text) {
             std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -68,8 +77,14 @@ namespace Surgeon::Chat {
         }
 
         void Moderate(std::vector<std::string> const& words) {
-            if (words.size() < 2)
+            if (words.size() < 2) {
+                std::string on;
+                for (int i = 0; i < CommandCount; i++)
+                    if (config.on[i])
+                        on += (on.empty() ? "!" : " !") + std::string(Commands[i].key);
+                Account::Say(std::string("BeatSurgeon v") + VERSION + (paused ? " (disabled)" : "") + " | " + (on.empty() ? "No commands enabled" : "Enabled: " + on));
                 return;
+            }
             auto what = Lower(words[1]);
             if (what == "disable" || what == "enable") {
                 paused = what == "disable";
@@ -90,10 +105,8 @@ namespace Surgeon::Chat {
             RefreshMenus();
         }
 
-        // What stops every command right now
+        // What stops everything right now
         std::string Blocked() {
-            if (paused)
-                return "turned off by a moderator";
             if (!Effects::InMap())
                 return "not in a map";
             if (Effects::Multiplayer())
@@ -103,11 +116,13 @@ namespace Surgeon::Chat {
             return "";
         }
 
-        // Empty when it started
-        std::string Run(Command command, std::string const& user, std::string const& name, std::string const& text, std::vector<std::string> const& words) {
+        // Empty when it started. The switches for chat commands don't count for channel points, those have their own.
+        std::string Run(Command command, bool points, std::string const& user, std::string const& name, std::string const& text, std::vector<std::string> const& words) {
             if (auto why = Blocked(); !why.empty())
                 return why;
-            if (!config.on[command])
+            if (!points && paused)
+                return "turned off by a moderator";
+            if (!points && !config.on[command])
                 return "that command is off";
             auto now = Clock::now();
             if (now < readyAt[command])
@@ -166,13 +181,19 @@ namespace Surgeon::Chat {
                 event = {Kind::Sub, m.user + "\n" + Cut(rest, 100), 5};
             }
             bool wanted = event.kind == Kind::Bits ? config.bitEffects : event.kind == Kind::Sub ? config.subEffects : event.kind == Kind::Raid ? config.raidEffects : config.followEffects;
-            if (!wanted || !Blocked().empty())
+            if (!wanted || paused || !Blocked().empty())
                 return;
+            if (name == "glitter") {
+                auto now = Clock::now();
+                if (now < glitterReady)
+                    return;
+                glitterReady = now + GlitterCooldown;
+            }
             auto play = [event, user = m.user, name](bool allowed) {
                 if (!allowed)
                     logger.info("{} asked for {}: needs a Beat Surgeon supporter", user, name);
-                else if (Blocked().empty())
-                    Events::Play(event);
+                else if (!paused && Blocked().empty())
+                    Events::Add(event); // in the first moments of a map it waits instead of getting lost
             };
             if (Account::Supporter())
                 play(true);
@@ -183,7 +204,7 @@ namespace Surgeon::Chat {
 
     std::string Redeem(Command which, std::string const& user) {
         std::string name = Commands[which].key;
-        auto why = Run(which, user, name, name, {name});
+        auto why = Run(which, true, user, name, name, {name});
         if (!why.empty())
             logger.info("{} redeemed {}: {}", user, name, why);
         return why;
@@ -193,13 +214,10 @@ namespace Surgeon::Chat {
     void SetPaused(bool to) { paused = to; }
 
     void Handle(Twitch::Message const& m) {
-        // the first word that starts with !, wherever it is in the message
-        size_t start = m.text.find('!');
-        while (start != std::string::npos && start > 0 && m.text[start - 1] != ' ')
-            start = m.text.find('!', start + 1);
-        if (start == std::string::npos)
+        // a command has to be the start of the message, talking about one doesn't start it
+        if (m.text.empty() || m.text[0] != '!')
             return;
-        auto text = m.text.substr(start + 1);
+        auto text = m.text.substr(1);
         auto words = Words(text);
         if (words.empty() || text[0] == ' ')
             return;
@@ -217,9 +235,29 @@ namespace Surgeon::Chat {
         auto refuse = [&](std::string const& why) { logger.info("{} asked for {}: {}", m.user, name, why); };
         if (!trusted && !config.everyone && !(config.vips && m.vip) && !(config.subs && m.sub))
             return refuse("not allowed to use commands");
-        if (extra)
-            return Extra(m, name, Trim(text.substr(words[0].size())));
-        if (auto why = Run(*command, m.user, name, text, words); !why.empty())
-            refuse(why);
+        if (paused)
+            return refuse("turned off by a moderator");
+        if (auto why = Blocked(); !why.empty())
+            return refuse(why);
+        if (waiting.size() >= MaxWaiting)
+            return refuse("too many commands at once");
+        waiting.push_back([=]() {
+            if (extra)
+                Extra(m, name, Trim(text.substr(words[0].size())));
+            else if (auto why = Run(*command, false, m.user, name, text, words); !why.empty())
+                logger.info("{} asked for {}: {}", m.user, name, why);
+        });
+        Tick();
     }
+
+    void Tick() {
+        if (waiting.empty() || Clock::now() < nextStart)
+            return;
+        nextStart = Clock::now() + Pace;
+        auto next = std::move(waiting.front());
+        waiting.pop_front();
+        next();
+    }
+
+    void Forget() { waiting.clear(); }
 }

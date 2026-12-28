@@ -4,7 +4,7 @@
   "id": "beat-surgeon",
   "author": "PhoenixBlaze0",
   "porter": "iamgage",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "packageId": "com.beatgames.beatsaber",
   "packageVersion": "@GAME_VERSION@",
   "description": "Lets your Twitch chat mess with your gameplay: rainbow notes, ghost notes, bombs, flashbangs, song speed and more. Quest port of PhoenixBlaze0's Beat Surgeon.",

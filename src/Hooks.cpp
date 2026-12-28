@@ -1,3 +1,4 @@
+#include "Chat.hpp"
 #include "Effects.hpp"
 #include "Events.hpp"
 #include "Ranked.hpp"
@@ -18,7 +19,10 @@ using namespace GlobalNamespace;
 
 MAKE_HOOK_MATCH(MapLoads, &GameplayCoreInstaller::InstallBindings, void, GameplayCoreInstaller* self) {
     MapLoads(self);
-    Surgeon::Guard("Starting a map", []() { Surgeon::Effects::MapLoaded(); });
+    Surgeon::Guard("Starting a map", []() {
+        Surgeon::Effects::MapLoaded();
+        Surgeon::Chat::Forget();
+    });
     Surgeon::Guard("Checking a map", [&]() {
         std::string hash, mode;
         int difficulty = -1;
@@ -47,6 +51,7 @@ MAKE_HOOK_MATCH(SongFrame, &AudioTimeSyncController::Update, void, AudioTimeSync
     Surgeon::Guard("Running the effects", [&]() {
         Surgeon::Effects::AfterFrame(self);
         Surgeon::Events::Tick();
+        Surgeon::Chat::Tick();
     });
 }
 

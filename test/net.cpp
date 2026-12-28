@@ -45,5 +45,23 @@ int main() {
     json("https://api.accsaberreloaded.com/v1/maps/hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be");
     check("GET", "https://wrong.host.badssl.com/", 0); // a server that isn't who it says it is
     check("GET", "https://self-signed.badssl.com/", 0);
+    // Twitch chat, encrypted
+    auto chat = [&](char const* host, bool want) {
+        Surgeon::Net::Line line;
+        std::string text;
+        if (line.Open(host, 6697) && line.Send("CAP REQ :twitch.tv/tags twitch.tv/commands\r\nPASS SCHMOOPIIE\r\nNICK justinfan51234\r\nJOIN #twitch\r\n")) {
+            char part[4096];
+            for (int i = 0; i < 20 && text.find("ROOMSTATE #twitch") == std::string::npos; i++)
+                if (int got = line.Read(part, sizeof part, 2); got > 0)
+                    text.append(part, (size_t) got);
+                else if (got < 0)
+                    break;
+        }
+        bool joined = text.find("ROOMSTATE #twitch") != std::string::npos;
+        printf("%s chat at %s: %s\n", joined == want ? "ok " : "BAD", host, joined ? "joined" : "refused");
+        bad += joined != want;
+    };
+    chat("irc.chat.twitch.tv", true);
+    chat("fake-chat.test", false); // Twitch's server under a name that isn't its own
     return bad;
 }

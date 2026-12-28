@@ -62,6 +62,7 @@ namespace Surgeon {
         flag("followEffects", followEffects);
         flag("raidEffects", raidEffects);
         flag("replies", replies);
+        flag("ownRewards", ownRewards);
         for (int i = 0; i < CommandCount; i++) {
             std::string key = Commands[i].key;
             bool enabled = on[i];
@@ -99,6 +100,7 @@ namespace Surgeon {
         flag("followEffects", followEffects);
         flag("raidEffects", raidEffects);
         flag("replies", replies);
+        flag("ownRewards", ownRewards);
         for (int i = 0; i < CommandCount; i++) {
             flag(Commands[i].key, on[i]);
             w.Key((std::string(Commands[i].key) + "Cooldown").c_str());

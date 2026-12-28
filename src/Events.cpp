@@ -124,7 +124,8 @@ namespace Surgeon::Events {
         if (waiting.empty() || !Now())
             return;
         for (auto& event : waiting)
-            Play(event);
+            if (Wanted(event.kind)) // may have been switched off since
+                Play(event);
         waiting.clear();
     }
 }

@@ -103,6 +103,8 @@ namespace Surgeon::Menu {
                 Tile(page, (w - (4 * (size + 1) - 1)) / 2 + i * (size + 1), y, size, (Icon) (IconBit + i), [i]() { return config.*Events[i].on; }, [i]() {
                     config.*Events[i].on = !(config.*Events[i].on);
                     Changed();
+                    if (Events[i].on == &Config::followEffects)
+                        Account::SyncRewards(true); // stops asking Twitch about followers while they are off
                 }, Events[i].hint);
         }
 
@@ -149,6 +151,11 @@ namespace Surgeon::Menu {
             auto channel = Twitch::Clean(typed);
             if (channel.empty()) {
                 notice = "Type your channel name first, like phoenixblaze0";
+                Refresh();
+                return;
+            }
+            if (auto own = Account::Login(); !own.empty() && own != channel) {
+                notice = "You are signed in as " + own + ". Log out to read another chat";
                 Refresh();
                 return;
             }
