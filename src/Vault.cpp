@@ -13,7 +13,7 @@
 
 #include "main.hpp"
 
-extern "C" JavaVM* modloader_jvm; // from scotland2
+extern JavaVM* modloader_jvm; // from scotland2
 
 namespace Surgeon::Vault {
     namespace {

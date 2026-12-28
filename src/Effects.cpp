@@ -6,6 +6,7 @@
 #include <cmath>
 #include <deque>
 #include <list>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <utility>
@@ -284,7 +285,8 @@ namespace Surgeon::Effects {
         void ClearStage() {
             if (stage.root)
                 Object::Destroy(stage.root.ptr());
-            stage = Stage();
+            std::destroy_at(&stage); // not every game version's pointers can be assigned
+            std::construct_at(&stage);
         }
 
         Transform* TakeBomb(NoteControllerBase* note) {

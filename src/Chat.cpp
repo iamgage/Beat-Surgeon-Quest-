@@ -183,17 +183,16 @@ namespace Surgeon::Chat {
             bool wanted = event.kind == Kind::Bits ? config.bitEffects : event.kind == Kind::Sub ? config.subEffects : event.kind == Kind::Raid ? config.raidEffects : config.followEffects;
             if (!wanted || paused || !Blocked().empty())
                 return;
-            if (name == "glitter") {
-                auto now = Clock::now();
-                if (now < glitterReady)
-                    return;
-                glitterReady = now + GlitterCooldown;
-            }
+            if (name == "glitter" && Clock::now() < glitterReady)
+                return;
             auto play = [event, user = m.user, name](bool allowed) {
                 if (!allowed)
                     logger.info("{} asked for {}: needs a Beat Surgeon supporter", user, name);
-                else if (!paused && Blocked().empty())
+                else if (!paused && Blocked().empty() && !(name == "glitter" && Clock::now() < glitterReady)) {
+                    if (name == "glitter")
+                        glitterReady = Clock::now() + GlitterCooldown; // only a glitter that plays counts
                     Events::Add(event); // in the first moments of a map it waits instead of getting lost
+                }
             };
             if (Account::Supporter())
                 play(true);
