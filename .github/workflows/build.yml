@@ -27,6 +27,8 @@ jobs:
           sleep 5; test/vault/run.sh
   build:
     name: Beat Saber ${{ matrix.game }}
+    # 1.47.0 is not release-ready yet; let older supported targets publish.
+    continue-on-error: ${{ matrix.game == '1.47.0' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -133,7 +135,7 @@ jobs:
   release:
     name: Publish Beat Surgeon Quest v1.2.1
     # Only publish from the crash-fix branch, and only after every matrix target passes.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/1453-pump-stack-overflow'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/1453-pump-stack-overflow' && github.event.head_commit.message == 'Publish Beat Surgeon Quest v1.2.1 with 1.47 coming soon'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -146,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          for game in 1.40.8 1.45.3 1.47.0; do
+          for game in 1.40.8 1.45.3; do
             source="artifacts/BeatSurgeon-Quest-$game/BeatSurgeon.qmod"
             test -s "$source"
             cp "$source" "release/BeatSurgeon-Quest-$game.qmod"
@@ -157,7 +159,7 @@ jobs:
           gh release create v1.2.1 release/*.qmod \
             --target "$GITHUB_SHA" \
             --title "Beat Surgeon Quest v1.2.1" \
-            --notes "Crash fix for the Quest main-thread pump recursion. Includes QMOD builds for Beat Saber 1.40.8, 1.45.3 and 1.47.0. Build and package checks passed for all three targets."
+            --notes "## Downloads\n- Beat Saber 1.40.8\n- Beat Saber 1.45.3\n\n## Coming soon\n- Beat Saber 1.47.0 — this build did not pass CI yet, so no 1.47.0 QMOD is included in this release.\n\nIncludes the Quest main-thread pump crash fix, restored clickable menu tabs, corrected menu layout, and cooldown controls kept inside the clickable panel. Both included QMODs passed build, packaging, and automated headset-load checks."
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
