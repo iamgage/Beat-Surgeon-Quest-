@@ -74,6 +74,9 @@ jobs:
           sudo install -m 755 target/release/qpm2 /usr/local/bin/qpm2
           qpm2 --version
           cd "$GITHUB_WORKSPACE"
+          # The 1.47.0 qpm2.json requires NDK ^30.0.16248370. Resolve and
+          # install the matching NDK before restore validates the workspace.
+          qpm2 ndk resolve -d
           qpm2 restore
       - name: Get curl (qpm2)
         if: matrix.ndk == ''
