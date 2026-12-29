@@ -245,7 +245,7 @@ namespace Surgeon::Ui {
         const size_t count = std::min(names.size(), groups.size());
         const float buttonWidth = (w - gap * (count - 1)) / count;
         for (size_t i = 0; i < count; i++) {
-            auto cell = Box(box, "TabButton", (float) i * (buttonWidth + gap), 0, buttonWidth, height);
+            auto cell = Box(Wrap(box), "TabButton", (float) i * (buttonWidth + gap), 0, buttonWidth, height);
             auto button = Press(cell, names[i], [show, i]() {
                 Guard("Changing the tab", [&]() { show((int) i); });
             }, "");
