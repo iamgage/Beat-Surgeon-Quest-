@@ -1,5 +1,6 @@
 #include "Ui.hpp"
 
+#include <algorithm>
 #include <array>
 #include <list>
 #include <memory>
