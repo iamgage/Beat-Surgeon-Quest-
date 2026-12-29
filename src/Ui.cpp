@@ -135,9 +135,11 @@ namespace Surgeon::Ui {
         return Wrap(rect);
     }
 
-    Node Group(Node page) {
+    Node Group(Node page, float y) {
         auto rect = Box(page, "BeatSurgeonGroup", 0, 0, 0, 0);
         Fill(rect);
+        if (y != 0)
+            rect->set_anchoredPosition({0, -y});
         return Wrap(rect);
     }
 
