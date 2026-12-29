@@ -20,8 +20,8 @@ namespace Surgeon::Ui {
 
     // A page in the middle of its parent
     Node Page(Node parent, float w, float h);
-    // An area as large as its page, to show and hide together
-    Node Group(Node page);
+    // An area as large as its page, to show and hide together; optional top-origin vertical offset
+    Node Group(Node page, float y = 0);
     void Text(Node page, float x, float y, float w, float h, float size, Words words, unsigned color = White, Side side = Side::Left, bool wrap = false);
     void Button(Node page, float x, float y, float w, float h, std::string const& text, std::function<void()> press, std::string const& hint = "", Flag visible = nullptr);
     // One of the big square buttons. Green while it is on.
