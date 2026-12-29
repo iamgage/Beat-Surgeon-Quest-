@@ -58,8 +58,29 @@ jobs:
           bash tools/tls-android.sh
       - name: Get the libraries (qpm2)
         if: matrix.ndk == ''
-        uses: Fernthedev/qpm-action@v2
-        with: { workflow_token: '${{ github.token }}', restore: true, cache: true, resolve_ndk: true }
+        run: |
+          set -euo pipefail
+          # QPM 2.0.0 was published without release binaries. Until its release
+          # assets are attached, use the Linux x64 binary from QPM's latest
+          # successful public Cargo Build artifact.
+          artifacts_url="https://api.github.com/repos/QuestPackageManager/QPM.CLI/actions/artifacts?per_page=100"
+          artifact_id="$(curl --fail --silent --show-error "$artifacts_url" | jq -r '
+            [.artifacts[] | select(.name == "qpm2-linux-x64" and .expired == false)]
+            | sort_by(.created_at) | last | .id // empty
+          ')"
+          if [ -z "$artifact_id" ]; then
+            echo "No unexpired qpm2-linux-x64 artifact was found in QuestPackageManager/QPM.CLI."
+            exit 1
+          fi
+          curl --fail --location --silent --show-error \
+            "https://api.github.com/repos/QuestPackageManager/QPM.CLI/actions/artifacts/${artifact_id}/zip" \
+            --output /tmp/qpm2-linux-x64.zip
+          mkdir -p /tmp/qpm2-cli
+          unzip -q /tmp/qpm2-linux-x64.zip -d /tmp/qpm2-cli
+          test -f /tmp/qpm2-cli/qpm2
+          sudo install -m 755 /tmp/qpm2-cli/qpm2 /usr/local/bin/qpm2
+          qpm2 --version
+          qpm2 restore
       - name: Get curl (qpm2)
         if: matrix.ndk == ''
         run: |
