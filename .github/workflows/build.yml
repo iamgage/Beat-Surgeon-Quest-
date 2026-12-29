@@ -56,30 +56,24 @@ jobs:
           sudo install -m 755 "$found" /usr/local/bin/qpm && qpm --version
           cd "$GITHUB_WORKSPACE" && qpm restore
           bash tools/tls-android.sh
-      - name: Get the libraries (qpm2)
+      - name: Set up Rust for QPM 2
+        if: matrix.ndk == ''
+        uses: dtolnay/rust-toolchain@nightly
+      - name: Build QPM 2 from source and restore dependencies
         if: matrix.ndk == ''
         run: |
           set -euo pipefail
-          # QPM 2.0.0 was published without release binaries. Until its release
-          # assets are attached, use the Linux x64 binary from QPM's latest
-          # successful public Cargo Build artifact.
-          artifacts_url="https://api.github.com/repos/QuestPackageManager/QPM.CLI/actions/artifacts?per_page=100"
-          artifact_id="$(curl --fail --silent --show-error "$artifacts_url" | jq -r '
-            [.artifacts[] | select(.name == "qpm2-linux-x64" and .expired == false)]
-            | sort_by(.created_at) | last | .id // empty
-          ')"
-          if [ -z "$artifact_id" ]; then
-            echo "No unexpired qpm2-linux-x64 artifact was found in QuestPackageManager/QPM.CLI."
-            exit 1
-          fi
-          curl --fail --location --silent --show-error \
-            "https://api.github.com/repos/QuestPackageManager/QPM.CLI/actions/artifacts/${artifact_id}/zip" \
-            --output /tmp/qpm2-linux-x64.zip
-          mkdir -p /tmp/qpm2-cli
-          unzip -q /tmp/qpm2-linux-x64.zip -d /tmp/qpm2-cli
-          test -f /tmp/qpm2-cli/qpm2
-          sudo install -m 755 /tmp/qpm2-cli/qpm2 /usr/local/bin/qpm2
+          # QPM 2.0.0's release is missing attached Linux binaries. Build the
+          # exact tagged CLI from source, using QPM's own CI prerequisites.
+          sudo apt-get update -qq
+          sudo apt-get install -y libdbus-1-dev
+          git clone --depth 1 --branch v2.0.0 \
+            https://github.com/QuestPackageManager/QPM.CLI.git /tmp/qpm2-src
+          cd /tmp/qpm2-src
+          cargo build --release --locked
+          sudo install -m 755 target/release/qpm2 /usr/local/bin/qpm2
           qpm2 --version
+          cd "$GITHUB_WORKSPACE"
           qpm2 restore
       - name: Get curl (qpm2)
         if: matrix.ndk == ''
