@@ -56,10 +56,28 @@ jobs:
           sudo install -m 755 "$found" /usr/local/bin/qpm && qpm --version
           cd "$GITHUB_WORKSPACE" && qpm restore
           bash tools/tls-android.sh
-      - name: Get the libraries (qpm2)
+      - name: Set up Rust for QPM 2
         if: matrix.ndk == ''
-        uses: Fernthedev/qpm-action@v2
-        with: { workflow_token: '${{ github.token }}', restore: true, cache: true, resolve_ndk: true }
+        uses: dtolnay/rust-toolchain@nightly
+      - name: Build QPM 2 from source and restore dependencies
+        if: matrix.ndk == ''
+        run: |
+          set -euo pipefail
+          # QPM 2.0.0's release is missing attached Linux binaries. Build the
+          # exact tagged CLI from source, using QPM's own CI prerequisites.
+          sudo apt-get update -qq
+          sudo apt-get install -y libdbus-1-dev
+          git clone --depth 1 --branch v2.0.0 \
+            https://github.com/QuestPackageManager/QPM.CLI.git /tmp/qpm2-src
+          cd /tmp/qpm2-src
+          cargo build --release --locked
+          sudo install -m 755 target/release/qpm2 /usr/local/bin/qpm2
+          qpm2 --version
+          cd "$GITHUB_WORKSPACE"
+          # The 1.47.0 qpm2.json requires NDK ^30.0.16248370. Resolve and
+          # install the matching NDK before restore validates the workspace.
+          qpm2 ndk resolve -d
+          qpm2 restore
       - name: Get curl (qpm2)
         if: matrix.ndk == ''
         run: |
@@ -113,20 +131,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: 'symbols-${{ matrix.game }}', path: symbols.so }
   release:
-    name: Attach the release files
-    if: github.event_name == 'release'
+    name: Publish Beat Surgeon Quest v1.2.1
+    # Only publish from the crash-fix branch, and only after every matrix target passes.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/1453-pump-stack-overflow'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-      - name: Attach the qmod to the release
+        with:
+          path: artifacts
+      - name: Prepare all supported QMODs
         run: |
-          for i in $(seq 12); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 10; done
-          for dir in BeatSurgeon-Quest-*; do
-            game=${dir#BeatSurgeon-Quest-}
-            cp "$dir/BeatSurgeon.qmod" "BeatSurgeon-Quest-$game.qmod"
-            gh release upload "$TAG" "BeatSurgeon-Quest-$game.qmod" --clobber
+          set -euo pipefail
+          mkdir -p release
+          for game in 1.40.8 1.45.3 1.47.0; do
+            source="artifacts/BeatSurgeon-Quest-$game/BeatSurgeon.qmod"
+            test -s "$source"
+            cp "$source" "release/BeatSurgeon-Quest-$game.qmod"
           done
-        env: { TAG: '${{ github.event.release.tag_name }}', GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+          ls -lh release/
+      - name: Create GitHub release and upload QMODs
+        run: |
+          gh release create v1.2.1 release/*.qmod \
+            --target "$GITHUB_SHA" \
+            --title "Beat Surgeon Quest v1.2.1" \
+            --notes "Crash fix for the Quest main-thread pump recursion. Includes QMOD builds for Beat Saber 1.40.8, 1.45.3 and 1.47.0. Build and package checks passed for all three targets."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

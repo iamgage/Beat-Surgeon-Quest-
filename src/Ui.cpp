@@ -1,5 +1,6 @@
 #include "Ui.hpp"
 
+#include <algorithm>
 #include <array>
 #include <list>
 #include <memory>
@@ -210,23 +211,48 @@ namespace Surgeon::Ui {
     }
 
     void Tabs(Node page, float x, float y, float w, std::vector<std::string> const& names, std::vector<Node> const& groups) {
-        auto box = Box(page, "Tabs", x, y, w, 7);
-        std::vector<std::string_view> texts(names.begin(), names.end());
+        // Use the same ordinary Unity buttons as the rest of the menu. The
+        // TextSegmentedControl prefab did not receive VR pointer clicks on some
+        // Quest/BSML combinations, leaving every page tab apparently disabled.
+        constexpr float height = 8.0f;
+        constexpr float gap = 0.55f;
+        auto box = Box(page, "Tabs", x, y, w, height);
         auto objects = std::make_shared<std::vector<SafePtrUnity<GameObject>>>(groups.size());
+        auto buttons = std::make_shared<std::vector<SafePtrUnity<UnityEngine::UI::Button>>>();
+        auto labels = std::make_shared<std::vector<std::string>>(names);
+        auto selected = std::make_shared<int>(0);
         for (size_t i = 0; i < groups.size(); i++)
             (*objects)[i] = Rect(groups[i])->get_gameObject().ptr();
-        auto show = [objects](int which) {
-            for (size_t i = 0; i < objects->size(); i++)
+
+        auto show = [objects, buttons, labels, selected](int which) {
+            if (which < 0 || (size_t) which >= objects->size())
+                return;
+            *selected = which;
+            for (size_t i = 0; i < objects->size(); i++) {
                 if ((*objects)[i])
                     (*objects)[i]->SetActive((int) i == which);
+            }
+            for (size_t i = 0; i < buttons->size(); i++) {
+                if ((*buttons)[i]) {
+                    auto text = ((int) i == which ? "* " : "") + (*labels)[i];
+                    BSML::Lite::SetButtonText((*buttons)[i].ptr(), text);
+                }
+            }
         };
-        auto control = BSML::Lite::CreateTextSegmentedControl(box, Vector2(0, 0), Vector2(w, 7), std::span<std::string_view>(texts), [show](int which) { Guard("Changing the tab", [&]() { show(which); }); });
-        auto rect = control->GetComponent<RectTransform*>();
-        rect->set_anchorMin({0.5f, 0.5f});
-        rect->set_anchorMax({0.5f, 0.5f});
-        rect->set_pivot({0.5f, 0.5f});
-        rect->set_anchoredPosition({0, 0});
-        rect->set_sizeDelta({w, 7});
+
+        if (names.empty() || groups.empty())
+            return;
+        const size_t count = std::min(names.size(), groups.size());
+        const float buttonWidth = (w - gap * (count - 1)) / count;
+        for (size_t i = 0; i < count; i++) {
+            auto cell = Box(Wrap(box), "TabButton", (float) i * (buttonWidth + gap), 0, buttonWidth, height);
+            auto button = Press(cell, names[i], [show, i]() {
+                Guard("Changing the tab", [&]() { show((int) i); });
+            }, "");
+            BSML::Lite::SetButtonTextSize(button, 2.9f);
+            BSML::Lite::ToggleButtonWordWrapping(button, false);
+            buttons->emplace_back(button);
+        }
         show(0);
     }
 

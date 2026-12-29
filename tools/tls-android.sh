@@ -4,11 +4,20 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 ndk=${NDK:-$(cat "$root/ndkpath.txt")}
+# QPM 2 may expose its downloaded NDK through a versioned symlink. OpenSSL's
+# Android Configure script compares compiler paths against ANDROID_NDK_ROOT,
+# so resolve the root to the same canonical path used by the tool binaries.
+ndk=$(readlink -f "$ndk")
 work=${TLS_WORK:-/tmp/tls-android}
 mkdir -p "$work"
-export PATH="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+test -x "$toolchain/clang"
+test -x "$toolchain/aarch64-linux-android24-clang"
+export PATH="$toolchain:$PATH"
 ar() { llvm-ar "$@"; }
 export ANDROID_NDK_ROOT="$ndk"
+echo "Using Android NDK: $ANDROID_NDK_ROOT"
+echo "Using Android Clang: $(command -v clang)"
 
 if [ ! -f "$work/openssl-3.5.4.tar.gz" ]; then
   curl -fL --retry 3 -o "$work/openssl-3.5.4.tar.gz" https://www.openssl.org/source/openssl-3.5.4.tar.gz
