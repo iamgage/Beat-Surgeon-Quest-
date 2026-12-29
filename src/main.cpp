@@ -43,12 +43,15 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     Surgeon::Links::Start();
     Surgeon::Room::Start();
     Surgeon::Api::Start();
-    // The song hook also drains the queue. This keeps it moving in the menu.
+    // The song hook also drains the queue. Keep the menu pump on a separate frame:
+    // Schedule() runs inline when called from Unity's main thread, which would recurse forever.
     static void (*pump)() = +[]() {
         Surgeon::Chat::Tick();
         Surgeon::Room::Tick();
         Surgeon::Api::Apply();
-        Surgeon::Later([]() { pump(); });
+        BSML::MainThreadScheduler::ScheduleNextFrame([]() {
+            Surgeon::Guard("A task", []() { pump(); });
+        });
     };
     Surgeon::Later([]() { pump(); });
     logger.info("Beat Surgeon {} loaded", VERSION);
