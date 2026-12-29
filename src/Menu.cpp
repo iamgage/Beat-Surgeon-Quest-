@@ -236,8 +236,11 @@ namespace Surgeon::Menu {
         auto page = Page(view, W, 108);
         auto popup = PointPopup(view), keyboard = Keyboard(view);
         std::vector<Node> groups;
+        // The taller page moves its top edge up by 16 units. Offset every tab's
+        // contents by the same amount so the original v1.1.0 tab position stays
+        // clickable without covering the first row of controls.
         for (int i = 0; i < 5; i++)
-            groups.push_back(Group(page));
+            groups.push_back(Group(page, 16));
         CommandTiles(groups[0], W, 12, 15);
         EventTiles(groups[0], W, 44, 15);
         Text(groups[0], 5, 60, 100, 5, 2.8f, []() { return "Green is on. Flashbang is a bright flash, turn it off if you or your viewers are sensitive to flashing lights."; }, Grey, Side::Middle);
@@ -253,36 +256,42 @@ namespace Surgeon::Menu {
     }
 
     void Cooldowns(Node view) {
-        auto page = Page(view, 96, 168);
-        Text(page, 3, 0, 90, 7, 5, []() { return "Cooldowns (seconds)"; }, Gold, Side::Middle);
-        Switch(page, 3, 7.5f, 90, "Only one speed command at a time", &Config::speedExclusive, "If on, !faster, !superfast and !slower cannot overlap");
+        // Keep the controller within the game's original clickable panel height.
+        // Longer settings live on a second tab rather than extending controls
+        // beyond the visible/hit-test area.
+        auto page = Page(view, 96, 76);
+        std::vector<Node> groups{Group(page), Group(page)};
+
+        // Command cooldowns
+        Switch(groups[0], 3, 8, 90, "Only one speed command at a time", &Config::speedExclusive, "If on, !faster, !superfast and !slower cannot overlap");
         for (int i = 0; i < CommandCount; i++) {
-            float y = 15.5f + i * Row;
-            Image(page, 3, y + 0.5f, 6, (Icon) i);
-            Stepper(page, 11, y, 82, Names[i], 5, 0, 600, [i]() { return config.cooldown[i]; }, [i](int value) {
+            float y = 17.0f + i * 7.0f;
+            Image(groups[0], 3, y + 0.5f, 6, (Icon) i);
+            Stepper(groups[0], 11, y, 82, Names[i], 5, 0, 600, [i]() { return config.cooldown[i]; }, [i](int value) {
                 config.cooldown[i] = value;
                 Changed();
                 if (config.points[i])
                     Account::SyncRewards(true);
             });
         }
-        Text(page, 3, 76, 90, 6, 4, []() { return "Effect timing"; }, Gold, Side::Middle);
-        Stepper(page, 3, 83, 90, "Effect seconds", 5, 5, 120, []() { return config.effectSeconds; }, [](int value) { config.effectSeconds = value; Changed(); });
-        Stepper(page, 3, 90.5f, 90, "Flash brightness", 5, 1, 200, []() { return config.flashPower; }, [](int value) { config.flashPower = value; Changed(); });
-        Stepper(page, 3, 98, 90, "Flash hold", 1, 0, 10, []() { return config.flashHold; }, [](int value) { config.flashHold = value; Changed(); });
-        Stepper(page, 3, 105.5f, 90, "Flash fade", 1, 1, 10, []() { return config.flashFade; }, [](int value) { config.flashFade = value; Changed(); });
-        Stepper(page, 3, 113, 90, "Text seconds", 1, 2, 15, []() { return config.textSeconds; }, [](int value) { config.textSeconds = value; Changed(); });
-        Stepper(page, 3, 120.5f, 90, "Ghost lead", 5, 0, 100, []() { return config.ghostLead; }, [](int value) { config.ghostLead = value; Changed(); });
-        Stepper(page, 3, 128, 90, "Disappear lead", 5, 0, 100, []() { return config.disappearLead; }, [](int value) { config.disappearLead = value; Changed(); });
-        Text(page, 3, 136, 90, 6, 3.4f, []() { return Account::Supporter() ? "Supporter visuals" : "Supporter visuals need a supporter login"; }, Gold, Side::Middle);
-        Text(page, 3, 143, 90, 6, 3.2f, []() { return "Bomb font " + config.bombFont + ", explosion " + config.explosionStyle + ", raid cut " + config.raidCutStyle; }, Grey, Side::Middle, true);
-        Toggle(page, 3, 151, 90, "Note outline", []() { return config.outline; }, [](bool on) {
+
+        // Effect timing and visual settings
+        Stepper(groups[1], 3, 8, 90, "Effect seconds", 5, 5, 120, []() { return config.effectSeconds; }, [](int value) { config.effectSeconds = value; Changed(); });
+        Stepper(groups[1], 3, 15.5f, 90, "Flash brightness", 5, 1, 200, []() { return config.flashPower; }, [](int value) { config.flashPower = value; Changed(); });
+        Stepper(groups[1], 3, 23, 90, "Flash hold", 1, 0, 10, []() { return config.flashHold; }, [](int value) { config.flashHold = value; Changed(); });
+        Stepper(groups[1], 3, 30.5f, 90, "Flash fade", 1, 1, 10, []() { return config.flashFade; }, [](int value) { config.flashFade = value; Changed(); });
+        Stepper(groups[1], 3, 38, 90, "Text seconds", 1, 2, 15, []() { return config.textSeconds; }, [](int value) { config.textSeconds = value; Changed(); });
+        Stepper(groups[1], 3, 45.5f, 90, "Ghost lead", 5, 0, 100, []() { return config.ghostLead; }, [](int value) { config.ghostLead = value; Changed(); });
+        Stepper(groups[1], 3, 53, 90, "Disappear lead", 5, 0, 100, []() { return config.disappearLead; }, [](int value) { config.disappearLead = value; Changed(); });
+        Text(groups[1], 3, 61, 90, 6, 2.7f, []() { return "Bomb font " + config.bombFont + ", explosion " + config.explosionStyle + ", raid cut " + config.raidCutStyle; }, Grey, Side::Middle, true);
+        Toggle(groups[1], 3, 68, 90, "Note outline", []() { return config.outline; }, [](bool on) {
             if (!Account::Supporter())
                 return;
             config.outline = on;
             Changed();
-        }, "Saved for supporters. The PC effect bundle is not part of this Quest build, so the outline style itself cannot load here");
-        Text(page, 3, 159, 90, 7, 3, []() { return "Extra bomb fonts, explosion styles and raid cuts come from the PC effect bundle, which this Quest build does not include."; }, Grey, Side::Middle, true);
+        }, "Saved for supporters. PC effect-bundle visual styles are not included in this Quest build");
+
+        Tabs(page, 0, 0, 96, {"Command cooldowns", "Effect timing"}, groups);
         Refresh();
     }
 
