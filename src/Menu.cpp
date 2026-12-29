@@ -247,7 +247,7 @@ namespace Surgeon::Menu {
         Text(groups[2], 10, 54, 90, 9, 3.2f, []() { return "Press an icon to turn it into a reward. Needs Connect Twitch and an Affiliate or Partner channel. Viewers get their points back when it can't start."; }, Grey, Side::Middle, true);
         ChatSettings(groups[3]);
         SurgeonSettings(groups[4], keyboard);
-        Tabs(page, 0, 0, W, {"Commands", "Live Services", "Points", "Chat", "Settings"}, groups);
+        Tabs(page, 0, 16, W, {"Commands", "Live Services", "Points", "Chat", "Settings"}, groups);
         Credits(page, W, 100);
         Refresh();
     }
