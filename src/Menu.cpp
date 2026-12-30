@@ -194,8 +194,8 @@ namespace Surgeon::Menu {
                 config.Save();
                 Twitch::Disconnect();
             });
-            Text(page, 6, 79, 98, 5, 3.2f, Room::Status, Grey, Side::Middle, true);
-            Text(page, 6, 84, 98, 5, 3.2f, Api::Status, Grey, Side::Middle, true);
+            Text(page, 6, 79, 48, 5, 3, Room::Status, Grey, Side::Middle);
+            Text(page, 56, 79, 48, 5, 3, Api::Status, Grey, Side::Middle);
         }
 
         void ChatSettings(Node page) {

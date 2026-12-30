@@ -41,13 +41,13 @@ Faster and super fast start switched off, like on PC. Commands are blocked on ma
 
 Bits, subs, gift subs and raids start switched off. Turn them on under **Commands** if you want them: your next cuts spray sparkles, and names float past for subs and raids. Events that arrive in the menu or on a ranked map wait for your next unranked map, and a toggle switched off while they wait is checked again when they play.
 
-Press **Connect Twitch** under **Live Services** to also get follows, chat replies and channel point rewards. The login goes through Phoenix's server like on PC, with his permission, and is kept encrypted in the game's private folder on your headset. Set up rewards under **Points**; they need an Affiliate or Partner channel. Viewers get their points back when an effect can't start.
+Press **Connect Twitch** under **Live Services** to also get follows, chat replies and channel point rewards. The login goes through Phoenix's server like on PC, with his permission, and is kept encrypted in the game's private folder on your headset. Set up rewards under **Points**; they need an Affiliate or Partner channel. Viewers get their points back when an effect can't start. A command you switch off under **Commands** is off everywhere, so its reward disappears from Twitch too.
 
 If you or the viewer supports Beat Surgeon, chat can also use `!glitter <bits>`, `!raid <raiders>`, `!smsg <text>`, `!subcubes <notes>` and `!fmsg <text>`.
 
 ## Other logins
 
-Under **Live Services** you can connect YouTube live chat and Patreon through the same Beat Surgeon server as on PC. The Integration API stays off until you turn it on under **Settings**. It listens only on this headset.
+Under **Live Services** you can connect YouTube live chat and Patreon through the same Beat Surgeon server as on PC. YouTube commands are read while you are live, and the menu says what it is waiting for. The Integration API stays off until you turn it on under **Settings**. It listens only on this headset.
 
 ## Not in this version
 
