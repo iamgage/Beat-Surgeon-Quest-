@@ -95,8 +95,8 @@ namespace Surgeon::Menu {
                 int row = i / 5, column = i % 5, count = row ? 3 : 5;
                 float x = (w - (count * (size + 1) - 1)) / 2 + column * (size + 1);
                 Tile(page, x, y + row * (size + 1), size, (Icon) i, [i]() { return config.on[i]; }, [i]() {
-                    config.on[i] = !config.on[i];
-                    Changed();
+                    Chat::Switch((Command) i, !config.on[i]);
+                    Refresh();
                 }, std::string("Enable/Disable ") + Names[i] + ": " + Commands[i].hint);
             }
         }
@@ -111,7 +111,7 @@ namespace Surgeon::Menu {
 
         void PointTiles(Node page, float w, float y, float size, Node popup) {
             for (int i = 0; i < CommandCount; i++)
-                Tile(page, (w - (4 * (size + 1) - 1)) / 2 + (i % 4) * (size + 1), y + (i / 4) * (size + 1), size, (Icon) i, [i]() { return config.points[i]; }, [i, popup]() {
+                Tile(page, (w - (4 * (size + 1) - 1)) / 2 + (i % 4) * (size + 1), y + (i / 4) * (size + 1), size, (Icon) i, [i]() { return config.points[i] && config.on[i]; }, [i, popup]() {
                     chosen = i;
                     Open(popup);
                     Refresh();
@@ -122,8 +122,10 @@ namespace Surgeon::Menu {
             auto popup = Popup(view, 80, 48);
             auto page = Page(popup, 80, 48);
             Text(page, 4, 3, 72, 7, 5, []() { return std::string("Use ") + Names[chosen] + " as Channel Points"; }, White, Side::Middle);
-            Toggle(page, 5, 12, 70, "Enable as Channel Point", []() { return config.points[chosen]; }, [](bool on) {
+            Toggle(page, 5, 12, 70, "Enable as Channel Point", []() { return config.points[chosen] && config.on[chosen]; }, [](bool on) {
                 config.points[chosen] = on;
+                if (on)
+                    config.on[chosen] = true; // a reward needs its command
                 Changed();
                 Account::SyncRewards(true);
             });

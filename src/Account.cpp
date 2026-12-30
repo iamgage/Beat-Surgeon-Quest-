@@ -703,7 +703,7 @@ namespace Surgeon::Account {
     void SyncRewards(bool changed) {
         Rewards now;
         for (int i = 0; i < CommandCount; i++)
-            now[i] = {config.points[i], config.cost[i], config.cooldown[i]};
+            now[i] = {config.points[i] && config.on[i], config.cost[i], config.cooldown[i]};
         Do([now, changed]() {
             wanted = now;
             syncOff |= changed;

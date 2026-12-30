@@ -111,12 +111,11 @@ namespace Surgeon::Chat {
             } else if (auto command = Which(what); command && words.size() >= 3) {
                 auto to = Lower(words[2]);
                 if (to == "enable" || to == "on")
-                    config.on[*command] = true;
+                    Switch(*command, true);
                 else if (to == "disable" || to == "off")
-                    config.on[*command] = false;
+                    Switch(*command, false);
                 else
                     return;
-                config.Save();
                 Account::Say(std::string("BeatSurgeon set the !") + Commands[*command].key + " command to " + (config.on[*command] ? "enabled." : "disabled."));
             } else {
                 return;
@@ -137,7 +136,7 @@ namespace Surgeon::Chat {
             return "";
         }
 
-        // Empty when it started. Channel points ignore chat toggles and the global disable.
+        // Empty when it started. Channel points ignore the global disable, but not a command that is off.
         std::string Run(Command command, std::string const& user, std::string const& name, std::string const& text, std::vector<std::string> const& words, bool points = false) {
             if (points) {
                 if (!Effects::InMap())
@@ -148,7 +147,7 @@ namespace Surgeon::Chat {
                     return "ranked map";
             } else if (auto why = Blocked(); !why.empty())
                 return why;
-            if (!points && !Room::CommandOn(Commands[command].key, config.on[command]))
+            if (!Room::CommandOn(Commands[command].key, config.on[command]))
                 return "that command is off";
             auto now = Clock::now();
             int wait = Room::Cooldown(Commands[command].key);
@@ -231,8 +230,10 @@ namespace Surgeon::Chat {
 
     }
 
-        std::string Redeem(Command which, std::string const& user) {
+    std::string Redeem(Command which, std::string const& user) {
         std::string name = Commands[which].key;
+        if (!Room::CommandOn(name, config.on[which]))
+            return "that command is off";
         if (Room::Synced()) {
             if (!Room::Host()) {
                 if (!Room::Forward("!" + name, user))
@@ -246,6 +247,20 @@ namespace Surgeon::Chat {
         if (!why.empty())
             logger.info("{} redeemed {}: {}", user, name, why);
         return why;
+    }
+
+    void Switch(Command which, bool on) {
+        config.on[which] = on;
+        if (!on) {
+            std::erase_if(queued, [&](auto& m) {
+                auto words = Words(m.text);
+                return !words.empty() && words[0].size() > 1 && Which(Lower(words[0].substr(1))) == which;
+            });
+            Effects::Stop(which);
+        }
+        config.Save();
+        if (config.points[which])
+            Account::SyncRewards(true);
     }
 
     bool Paused() { return paused; }

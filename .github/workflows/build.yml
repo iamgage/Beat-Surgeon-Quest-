@@ -133,33 +133,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: 'symbols-${{ matrix.game }}', path: symbols.so }
   release:
-    name: Publish Beat Surgeon Quest v1.2.1
-    # Only publish from the crash-fix branch, and only after every matrix target passes.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/1453-pump-stack-overflow' && github.event.head_commit.message == 'Publish Beat Surgeon Quest v1.2.1 with 1.47 coming soon'
+    name: Attach the release files
+    if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - name: Prepare all supported QMODs
+      - name: Attach the qmod to the release
         run: |
-          set -euo pipefail
-          mkdir -p release
-          for game in 1.40.8 1.45.3; do
-            source="artifacts/BeatSurgeon-Quest-$game/BeatSurgeon.qmod"
-            test -s "$source"
-            cp "$source" "release/BeatSurgeon-Quest-$game.qmod"
+          for i in $(seq 12); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 10; done
+          for dir in BeatSurgeon-Quest-*; do
+            game=${dir#BeatSurgeon-Quest-}
+            cp "$dir/BeatSurgeon.qmod" "BeatSurgeon-Quest-$game.qmod"
+            gh release upload "$TAG" "BeatSurgeon-Quest-$game.qmod" --clobber
           done
-          ls -lh release/
-      - name: Create GitHub release and upload QMODs
-        run: |
-          gh release create v1.2.1 release/*.qmod \
-            --target "$GITHUB_SHA" \
-            --title "Beat Surgeon Quest v1.2.1" \
-            --notes "## Downloads\n- Beat Saber 1.40.8\n- Beat Saber 1.45.3\n\n## Coming soon\n- Beat Saber 1.47.0 — this build did not pass CI yet, so no 1.47.0 QMOD is included in this release.\n\nIncludes the Quest main-thread pump crash fix, restored clickable menu tabs, corrected menu layout, and cooldown controls kept inside the clickable panel. Both included QMODs passed build, packaging, and automated headset-load checks."
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+        env: { TAG: '${{ github.event.release.tag_name }}', GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }

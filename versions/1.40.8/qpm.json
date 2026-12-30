@@ -5,7 +5,7 @@
   "info": {
     "name": "Beat Surgeon",
     "id": "beat-surgeon",
-    "version": "1.2.0",
+    "version": "1.2.2",
     "url": "https://github.com/iamgage/Beat-Surgeon-Quest-",
     "additionalData": {
       "overrideSoName": "libbeat-surgeon.so",

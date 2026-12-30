@@ -26,6 +26,8 @@ namespace Surgeon::Effects {
     bool Bomb(std::string const& text);
     bool Speed(Command which, float seconds = 30);
     bool Flashbang();
+    // Ends an effect that is running, and drops bombs that are still waiting
+    void Stop(Command which);
 
     // The next notes you cut spray sparkles. Looks 0 to 4 are bits from few to many, 5 is a sub, 6 a raid.
     bool Sparkle(int look, int notes);

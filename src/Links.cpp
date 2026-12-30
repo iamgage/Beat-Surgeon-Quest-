@@ -2,6 +2,7 @@
 
 #include "Links.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <mutex>
 #include <random>
@@ -37,6 +38,7 @@ namespace Surgeon::Links {
         int64_t ytExpires = 0, ptExpires = 0;
         std::string ytState, ptState;
         int ytTries = 0, ptTries = 0;
+        std::atomic<bool> youtubeAgain = false; // look for the stream right after signing in
         std::string liveChat, pageToken;
         bool skipBacklog = true;
         std::set<std::string> seen;
@@ -100,9 +102,7 @@ namespace Surgeon::Links {
             d.Parse(body.c_str());
             if (d.HasParseError() || Word(d, "access_token").empty())
                 return false;
-            auto next = Word(d, "refresh_token");
-            if (refresh.empty() && next.empty())
-                return false;
+            auto next = Word(d, "refresh_token"); // without one the login just ends sooner
             access = Word(d, "access_token");
             if (!next.empty())
                 refresh = next;
@@ -114,10 +114,10 @@ namespace Surgeon::Links {
 
         bool Fresh(std::string const& path, std::string& access, std::string& refresh, int64_t& expires) {
             std::lock_guard dataGuard(data);
+            if (!access.empty() && expires - Seconds() > (refresh.empty() ? 0 : 300))
+                return true;
             if (refresh.empty())
                 return false;
-            if (!access.empty() && expires - Seconds() > 300)
-                return true;
             rapidjson::StringBuffer buffer;
             rapidjson::Writer<rapidjson::StringBuffer> w(buffer);
             w.StartObject();
@@ -144,9 +144,14 @@ namespace Surgeon::Links {
                 state.clear();
                 status = std::string(name) + " is connected";
                 Later(RefreshMenus);
-            } else if (reply.status != 0 && reply.status != 404 && reply.status != 400) {
+            } else if (reply.status != 0 && !reply.Good() && reply.status != 404 && reply.status != 400) {
                 state.clear();
-                status = std::string(name) + " sign-in failed. Try again";
+                status = std::string(name) + " sign-in failed (" + std::to_string(reply.status) + "). Try again";
+                Later(RefreshMenus);
+            } else if (reply.Good()) {
+                state.clear();
+                status = std::string(name) + " sign-in came back empty. Try again";
+                logger.warn("{} sign-in: no token in the answer", name);
                 Later(RefreshMenus);
             } else if (++tries >= 150) {
                 state.clear();
@@ -165,40 +170,98 @@ namespace Surgeon::Links {
             }
         }
 
+        void YouTubeSays(std::string const& text) {
+            {
+                std::lock_guard guard(lock);
+                if (!ytState.empty() || youtubeStatus == text)
+                    return;
+                youtubeStatus = text;
+            }
+            logger.info("{}", text);
+            Later(RefreshMenus);
+        }
+
+        // Google's short name for what went wrong, like quotaExceeded
+        std::string Reason(std::string const& body) {
+            rapidjson::Document d;
+            d.Parse(body.c_str());
+            if (d.HasParseError() || !d.IsObject() || !d.HasMember("error") || !d["error"].IsObject())
+                return "";
+            auto& error = d["error"];
+            if (error.HasMember("errors") && error["errors"].IsArray() && !error["errors"].Empty())
+                return Word(error["errors"][0], "reason");
+            return Word(error, "status");
+        }
+
+        // Says what went wrong and when to ask again
+        void YouTubeFailed(Net::Reply const& reply) {
+            auto reason = Reason(reply.body);
+            auto wait = [](int seconds) { nextChat = Clock::now() + std::chrono::seconds(seconds); };
+            if (reply.status == 0) {
+                wait(5);
+                YouTubeSays("Can't reach YouTube, trying again");
+            } else if (reply.status == 401) {
+                std::lock_guard dataGuard(data);
+                ytExpires = 0; // get a new one before the next try
+                if (ytRefresh.empty())
+                    ytAccess.clear();
+                wait(10);
+                YouTubeSays("YouTube login ran out. If this stays, press Connect YouTube again");
+            } else if (reason == "liveStreamingNotEnabled") {
+                wait(120);
+                YouTubeSays("Live streaming is not turned on for this YouTube channel");
+            } else if (reason == "quotaExceeded" || reason == "rateLimitExceeded" || reason == "dailyLimitExceeded") {
+                wait(300);
+                YouTubeSays("Beat Surgeon has used up its YouTube requests for now, trying again later");
+            } else if (reason == "liveChatEnded" || reason == "liveChatNotFound" || reason == "liveChatDisabled" || reply.status == 404) {
+                liveChat.clear();
+                wait(30);
+                YouTubeSays(reason == "liveChatDisabled" ? "Live chat is turned off for this stream" : "YouTube is connected, waiting for you to go live");
+            } else {
+                wait(30);
+                YouTubeSays("YouTube answered with an error: " + std::to_string(reply.status) + (reason.empty() ? "" : " " + reason));
+            }
+        }
+
         void YouTubeChat() {
-            if (!Fresh("/youtube/refresh", ytAccess, ytRefresh, ytExpires))
+            if (!Fresh("/youtube/refresh", ytAccess, ytRefresh, ytExpires)) {
+                nextChat = Clock::now() + std::chrono::seconds(30);
+                YouTubeSays("Could not renew the YouTube login. If this stays, press Connect YouTube again");
                 return;
+            }
             if (liveChat.empty()) {
-                auto reply = Net::Send("GET", "https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&mine=true&broadcastStatus=active&maxResults=5", {"Authorization: Bearer " + ytAccess});
+                // YouTube allows only one of mine, id and broadcastStatus. broadcastStatus already means your own streams.
+                auto reply = Net::Send("GET", "https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&broadcastType=all&maxResults=5", {"Authorization: Bearer " + ytAccess});
+                if (!reply.Good())
+                    return YouTubeFailed(reply);
                 rapidjson::Document d;
                 d.Parse(reply.body.c_str());
-                if (!reply.Good() || d.HasParseError() || !d.HasMember("items") || !d["items"].IsArray())
+                if (!d.HasParseError() && d.IsObject() && d.HasMember("items") && d["items"].IsArray())
+                    for (auto& item : d["items"].GetArray())
+                        if (item.IsObject() && item.HasMember("snippet") && liveChat.empty())
+                            liveChat = Word(item["snippet"], "liveChatId");
+                if (liveChat.empty()) {
+                    nextChat = Clock::now() + std::chrono::seconds(20);
+                    YouTubeSays("YouTube is connected, waiting for you to go live");
                     return;
-                for (auto& item : d["items"].GetArray()) {
-                    if (!item.HasMember("snippet"))
-                        continue;
-                    auto id = Word(item["snippet"], "liveChatId");
-                    if (!id.empty()) {
-                        liveChat = id;
-                        skipBacklog = true;
-                        pageToken.clear();
-                        break;
-                    }
                 }
-                if (liveChat.empty())
-                    return;
+                skipBacklog = true;
+                pageToken.clear();
             }
             std::string url = "https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet,authorDetails&maxResults=200&liveChatId=" + Net::Escape(liveChat);
             if (!pageToken.empty())
                 url += "&pageToken=" + Net::Escape(pageToken);
             auto reply = Net::Send("GET", url, {"Authorization: Bearer " + ytAccess});
+            if (!reply.Good())
+                return YouTubeFailed(reply);
             rapidjson::Document d;
             d.Parse(reply.body.c_str());
-            if (!reply.Good() || d.HasParseError())
+            if (d.HasParseError() || !d.IsObject())
                 return;
+            YouTubeSays("Reading your YouTube live chat");
             pageToken = Word(d, "nextPageToken");
             int wait = d.HasMember("pollingIntervalMillis") && d["pollingIntervalMillis"].IsInt() ? d["pollingIntervalMillis"].GetInt() : 2000;
-            nextChat = Clock::now() + std::chrono::milliseconds(std::max(wait, 1000));
+            nextChat = Clock::now() + std::chrono::milliseconds(std::max(wait, 5000));
             if (skipBacklog) {
                 skipBacklog = false;
                 return;
@@ -266,15 +329,19 @@ namespace Surgeon::Links {
             Load();
             {
             std::lock_guard guard(lock);
-            if (!ytRefresh.empty())
+            if (!ytRefresh.empty() || !ytAccess.empty())
                 youtubeStatus = "YouTube is connected";
             if (!ptRefresh.empty())
                 patreonStatus = "Patreon is connected";
             }
             while (true) {
                 PollLogin(ytState, ytTries, "/youtube/token", ytAccess, ytRefresh, ytExpires, youtubeStatus, "YouTube");
+                if (youtubeAgain.exchange(false)) {
+                    nextChat = {};
+                    liveChat.clear();
+                }
                 PollLogin(ptState, ptTries, "/patreon/token", ptAccess, ptRefresh, ptExpires, patreonStatus, "Patreon");
-                if (!ytRefresh.empty() && Clock::now() >= nextChat)
+                if ((!ytRefresh.empty() || !ytAccess.empty()) && Clock::now() >= nextChat)
                     YouTubeChat();
                 if (!ptRefresh.empty() && Clock::now() >= nextPass)
                     PatreonPass();
@@ -299,6 +366,7 @@ namespace Surgeon::Links {
             std::lock_guard guard(lock);
             ytState = state;
             ytTries = 0;
+            youtubeAgain = true;
             youtubeStatus = "Finish the YouTube sign-in in the browser, then come back";
         }
         UnityEngine::Application::OpenURL(std::string(Server) + "/youtube/login?state=" + state);

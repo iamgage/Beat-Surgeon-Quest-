@@ -29,6 +29,7 @@
 #include "GlobalNamespace/MaterialPropertyBlockController.hpp"
 #include "GlobalNamespace/MultiplayerController.hpp"
 #include "GlobalNamespace/NoteData.hpp"
+#include "GlobalNamespace/NoteVisualModifierType.hpp"
 #include "GlobalNamespace/NoteCutParticlesEffect.hpp"
 #include "GlobalNamespace/TubeBloomPrePassLight.hpp"
 #include "TMPro/TMP_FontAsset.hpp"
@@ -73,6 +74,7 @@ namespace Surgeon::Effects {
             GameObject* bomb = nullptr;
         };
         std::unordered_map<NoteControllerBase*, Note> notes;
+        bool foundNote = false; // logged once a map
 
         float rainbowLeft = 0, colorLeft = 0, disappearLeft = 0, ghostLeft = 0, speedLeft = 0, hue = 0;
         Color leftColor, rightColor;
@@ -169,23 +171,32 @@ namespace Surgeon::Effects {
 
         void Show(std::vector<MeshRenderer*> const& list, bool on) {
             for (auto renderer : list)
-                renderer->set_enabled(on);
+                if (Alive(renderer) && renderer->get_enabled() != on)
+                    renderer->set_enabled(on);
         }
 
         // Cube, and arrow or dot, of a note
-        void Collect(Note& note, Component* root) {
+        void Collect(Note& note, NoteControllerBase* root) {
             if (!note.cubes.empty() || !note.overlays.empty())
                 return;
+            // The game switches the cube on or off only after this runs, so whether it is on right now says nothing
+            auto normal = As<GameNoteController>(static_cast<NoteControllerBase*>(root));
+            bool cubeHidden = normal && normal->_noteVisualModifierType.value__ == NoteVisualModifierType::Ghost.value__;
             for (auto renderer : root->GetComponentsInChildren<MeshRenderer*>(true)) {
-                if (!renderer || !renderer->get_enabled())
-                    continue; // what the game itself hides must stay hidden
+                if (!renderer)
+                    continue;
                 std::string name = static_cast<std::string>(renderer->get_name());
                 auto material = renderer->get_sharedMaterial();
                 std::string look = material ? static_cast<std::string>(material->get_name()) : "";
-                if (name == "NoteCube" || look.starts_with("NoteHD"))
-                    note.cubes.push_back(renderer);
-                else if (name.find("Arrow") != std::string::npos || name.find("Circle") != std::string::npos)
-                    note.overlays.push_back(renderer);
+                if (name == "NoteCube" || look.starts_with("NoteHD")) {
+                    if (!cubeHidden)
+                        note.cubes.push_back(renderer);
+                } else if (renderer->get_enabled() && (name.find("Arrow") != std::string::npos || name.find("Circle") != std::string::npos))
+                    note.overlays.push_back(renderer); // the other one of the two must stay hidden
+            }
+            if (!foundNote) {
+                foundNote = true;
+                logger.info("A note has {} cubes and {} arrows or dots", note.cubes.size(), note.overlays.size());
             }
         }
 
@@ -443,6 +454,7 @@ namespace Surgeon::Effects {
             speedFactor = 1;
             scaled = false;
             demoRunning = false;
+            foundNote = false;
         }
 
         void RunDemo() {
@@ -549,6 +561,28 @@ namespace Surgeon::Effects {
         return true;
     }
 
+    void Stop(Command which) {
+        // The next frame sees these run out and puts the notes back
+        auto end = [](float& left) { left = std::min(left, 0.0001f); };
+        switch (which) {
+            case Command::Rainbow: end(rainbowLeft); end(colorLeft); break;
+            case Command::Disappear: end(disappearLeft); break;
+            case Command::Ghost: end(ghostLeft); break;
+            case Command::Bomb:
+                bombs.clear();
+                if (bombNote)
+                    Forget(bombNote);
+                break;
+            case Command::Faster:
+            case Command::SuperFast:
+            case Command::Slower:
+                if (speedKind == which)
+                    end(speedLeft);
+                break;
+            default: break;
+        }
+    }
+
     bool Sparkle(int look, int count) {
         if (look < 0 || look > 6 || sparkles.size() >= 1024)
             return false;
@@ -651,8 +685,12 @@ namespace Surgeon::Effects {
             }
             if (rainbowLeft > 0)
                 Paint(note.visuals, note.left ? left : right);
-            if (note.bomb)
+            // The game switches a note's cube back on after setting the note up, so hiding it once is not enough
+            if (note.bomb) {
+                Show(note.cubes, false);
+                Show(note.overlays, false);
                 continue;
+            }
             if (note.ghost && ghostOver) {
                 note.ghost = false;
                 Show(note.cubes, true);
@@ -662,6 +700,10 @@ namespace Surgeon::Effects {
             // arrows that are already gone stay gone, or they would flash up just before the hit
             if (note.disappear && disappearOver)
                 note.disappear = false;
+            if (note.ghost)
+                Show(note.cubes, false);
+            if (note.overlaysHidden)
+                Show(note.overlays, false);
             float lead = (note.disappear ? config.disappearLead : config.ghostLead) / 100.0f;
             if ((note.ghost || note.disappear) && !note.overlaysHidden && note.hitTime - now <= lead) {
                 Show(note.overlays, false);
@@ -748,9 +790,9 @@ namespace Surgeon::Effects {
                     explosion = effect;
                     break;
                 }
+        if (!text.empty())
+            Guard("Showing a bomb's text", [&]() { Say(text, where); });
         if (explosion)
             explosion->SpawnExplosion(where);
-        if (!text.empty())
-            Say(text, where);
     }
 }

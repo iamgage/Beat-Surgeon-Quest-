@@ -17,6 +17,8 @@ namespace Surgeon::Chat {
     // Something bought with channel points. Empty when it started, otherwise why not.
     std::string Redeem(Command which, std::string const& user);
     // Set by moderators with !surgeon disable, until !surgeon enable or a restart
+    // Turns a command on or off everywhere: chat, channel points, and what is running right now
+    void Switch(Command which, bool on);
     bool Paused();
     void SetPaused(bool paused);
 }
