@@ -27,8 +27,6 @@ jobs:
           sleep 5; test/vault/run.sh
   build:
     name: Beat Saber ${{ matrix.game }}
-    # 1.47.0 is not release-ready yet; let older supported targets publish.
-    continue-on-error: ${{ matrix.game == '1.47.0' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

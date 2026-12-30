@@ -10,6 +10,9 @@ ndk=${NDK:-$(cat "$root/ndkpath.txt")}
 ndk=$(readlink -f "$ndk")
 work=${TLS_WORK:-/tmp/tls-android}
 mkdir -p "$work"
+# That script also uses the path as a search pattern, so the + in NDK 30's folder name breaks it.
+ln -sfn "$ndk" "$work/ndk"
+ndk="$work/ndk"
 toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 test -x "$toolchain/clang"
 test -x "$toolchain/aarch64-linux-android24-clang"

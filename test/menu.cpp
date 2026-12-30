@@ -18,7 +18,7 @@ namespace Surgeon {
     void Config::Save() const {}
     bool supporter = false;
     namespace Effects { bool demo = false; }
-    namespace Chat { bool Paused() { return false; } void SetPaused(bool) {} }
+    namespace Chat { bool Paused() { return false; } void SetPaused(bool) {} void Switch(Command, bool) {} }
     namespace Twitch { std::string Clean(std::string t) { return t; } void Connect(std::string const&) {} void Disconnect() {} std::string Status() { return "Reading the chat of phoenixblaze0"; } }
     namespace Account { void SignIn() {} void SignOut() {} bool Supporter() { return supporter; } std::string Login() { return ""; } void SyncRewards(bool) {} std::string Status() { return "Signed in as phoenixblaze0. Channel points need a Twitch Affiliate or Partner channel"; } }
     namespace Links { void SignInYouTube() {} void SignOutYouTube() {} void SignInPatreon() {} void SignOutPatreon() {} std::string YouTubeStatus() { return "YouTube is not connected"; } std::string PatreonStatus() { return "Patreon is not connected"; } }
@@ -33,7 +33,7 @@ namespace Surgeon::Ui {
     static std::string Quote(std::string const& s) { std::string o = "\""; for (char c : s) if (c == '"') o += "\\\""; else o += c; return o + "\""; }
     static void Put(char const* kind, Node page, float x, float y, float w, float h, std::string text = "", std::string more = "") { printf("{\"kind\":\"%s\",\"page\":%d,\"x\":%g,\"y\":%g,\"w\":%g,\"h\":%g,\"text\":%s%s}\n", kind, page->id, x, y, w, h, Quote(text).c_str(), more.c_str()); }
     Node Page(Node parent, float w, float h) { auto n = Make(); printf("{\"kind\":\"page\",\"id\":%d,\"parent\":%d,\"w\":%g,\"h\":%g}\n", n->id, parent->id, w, h); return n; }
-    Node Group(Node page) { auto n = Make(); printf("{\"kind\":\"group\",\"id\":%d,\"parent\":%d}\n", n->id, page->id); return n; }
+    Node Group(Node page, float y) { auto n = Make(); printf("{\"kind\":\"group\",\"id\":%d,\"parent\":%d,\"y\":%g}\n", n->id, page->id, y); return n; }
     void Text(Node p, float x, float y, float w, float h, float size, Words words, unsigned color, Side side, bool wrap) { char m[99]; snprintf(m, 99, ",\"size\":%g,\"color\":%u,\"side\":%d,\"wrap\":%d", size, color, (int) side, wrap); Put("text", p, x, y, w, h, words(), m); }
     void Button(Node p, float x, float y, float w, float h, std::string const& t, std::function<void()>, std::string const&, Flag visible) { if (!visible || visible()) Put("button", p, x, y, w, h, t); }
     void Tile(Node p, float x, float y, float s, Icon icon, Flag on, std::function<void()>, std::string const&) { Put("tile", p, x, y, s, s, "", ",\"icon\":" + std::to_string(icon) + ",\"on\":" + std::to_string(on())); }

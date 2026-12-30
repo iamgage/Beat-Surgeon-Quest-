@@ -12,6 +12,9 @@ pages = {r["id"]: r for r in rows if r["kind"] == "page"}
 groups = {}
 for r in rows:
     if r["kind"] == "group": groups.setdefault(r["parent"], []).append(r["id"])
+offsets = {r["id"]: r.get("y", 0) for r in rows if r["kind"] == "group"}
+for r in rows:
+    if "y" in r and r.get("page") in offsets: r["y"] += offsets[r["page"]]
 items = {}
 for r in rows:
     if r["kind"] not in ("page", "group", "view"): items.setdefault(r["page"], []).append(r)
