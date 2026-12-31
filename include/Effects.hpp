@@ -30,7 +30,7 @@ namespace Surgeon::Effects {
     void Stop(Command which);
     void StopNoteColor();
 
-    // The next notes you cut spray sparkles. Looks 0 to 4 are bits from few to many, 5 is a sub, 6 a raid.
+    // The next notes sparkle on their way and burst when you cut them. Looks 0 to 4 are bits from few to many, 5 is a sub, 6 a raid.
     bool Sparkle(int look, int notes);
     // Text in front of the player
     void Banner(std::string const& text);

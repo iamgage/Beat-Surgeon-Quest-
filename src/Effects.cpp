@@ -72,6 +72,9 @@ namespace Surgeon::Effects {
             bool ghost = false, disappear = false, overlaysHidden = false;
             std::vector<MeshRenderer*> cubes, overlays;
             GameObject* bomb = nullptr;
+            int glitter = -1; // the look it bursts into when cut
+            float nextSpark = 0;
+            Color base;
         };
         std::unordered_map<NoteControllerBase*, Note> notes;
         bool foundNote = false; // logged once a map
@@ -95,8 +98,10 @@ namespace Surgeon::Effects {
 
         struct Text { SafePtrUnity<TMPro::TextMeshPro> text; Vector3 from, to; float age = 0; };
         std::list<Text> texts;
-        std::vector<TMPro::TextMeshPro*> spareTexts;
-        TMPro::TMP_FontAsset* font = nullptr;
+        std::vector<SafePtrUnity<TMPro::TextMeshPro>> spareTexts;
+        SafePtrUnity<TMPro::TMP_FontAsset> font;
+        SafePtrUnity<Material> fontLook; // from the game's own flying score, the font's standard one doesn't show on Quest
+        int fontLayer = 0;
 
         SafePtrUnity<Mesh> bombMesh;
         SafePtrUnity<Material> bombLook;
@@ -125,17 +130,17 @@ namespace Surgeon::Effects {
         SafePtrUnity<BombExplosionEffect> explosion;
 
         struct Look { uint8_t r, g, b; int sparkles, pieces; };
-        // Lower than the first Quest port. Tune on a headset at 72, 90 or 120 Hz.
+        // The game's own cut already sprays 150 and 50, with less than that nobody sees a difference
         constexpr Look Looks[] = {
-            {200, 200, 210, 40, 15},
-            {170, 80, 255, 55, 18},
-            {0, 235, 190, 70, 22},
-            {50, 130, 255, 90, 28},
-            {255, 60, 60, 120, 40},
-            {190, 110, 255, 60, 20},
-            {255, 180, 40, 80, 25},
+            {255, 255, 255, 120, 40},
+            {170, 80, 255, 140, 45},
+            {0, 255, 120, 160, 50},
+            {50, 130, 255, 180, 60},
+            {255, 60, 60, 220, 70},
+            {190, 110, 255, 140, 45},
+            {255, 180, 40, 160, 50},
         };
-        std::deque<int> sparkles; // looks for the next notes that are cut
+        std::deque<int> sparkles; // looks for the next notes that appear
         SafePtrUnity<NoteCutParticlesEffect> sparkler;
         std::deque<std::string> banners;
         float bannerWait = 0;
@@ -212,6 +217,8 @@ namespace Surgeon::Effects {
             if (it == notes.end())
                 return;
             Restore(it->second);
+            if (it->second.glitter >= 0)
+                sparkles.push_front(it->second.glitter); // missed, so another note gets it
             notes.erase(it);
             if (bombNote == controller) { // missed, so the next note gets it
                 bombNote = nullptr;
@@ -267,13 +274,17 @@ namespace Surgeon::Effects {
         }
 
         void RememberFont() {
-            if (font)
+            if (font && fontLook)
                 return;
             for (auto effect : Resources::FindObjectsOfTypeAll<FlyingScoreEffect*>())
-                if (effect && effect->_text && effect->_text->get_font()) {
+                if (effect && effect->_text && effect->_text->get_font() && effect->_text->get_fontSharedMaterial()) {
                     font = effect->_text->get_font();
+                    fontLook = effect->_text->get_fontSharedMaterial();
+                    fontLayer = effect->_text->get_gameObject()->get_layer();
                     return;
                 }
+            if (font)
+                return;
             for (auto any : Resources::FindObjectsOfTypeAll<TMPro::TMP_FontAsset*>())
                 if (any && static_cast<std::string>(any->get_name()).find("Teko") != std::string::npos) {
                     font = any;
@@ -283,12 +294,14 @@ namespace Surgeon::Effects {
 
         TMPro::TextMeshPro* TakeText() {
             while (!spareTexts.empty()) {
-                auto text = spareTexts.back();
+                auto spare = spareTexts.back();
                 spareTexts.pop_back();
-                if (Alive(text))
-                    return text;
+                if (spare)
+                    return spare.ptr();
             }
-            auto text = GameObject::New_ctor("BeatSurgeonText")->AddComponent<TMPro::TextMeshPro*>();
+            auto object = static_cast<GameObject*>(GameObject::New_ctor("BeatSurgeonText"));
+            Object::DontDestroyOnLoad(object); // made while the map loads, the scene it starts in goes away
+            TMPro::TextMeshPro* text = object->AddComponent<TMPro::TextMeshPro*>();
             text->get_rectTransform()->set_sizeDelta({12, 4});
             text->set_richText(false); // viewers write this
             text->set_enableWordWrapping(true);
@@ -302,16 +315,21 @@ namespace Surgeon::Effects {
                 return;
             text->set_text("");
             text->get_gameObject()->SetActive(false);
-            spareTexts.push_back(text);
+            spareTexts.emplace_back() = text;
         }
 
         void Say(std::string const& what, Vector3 where) {
             RememberFont();
             auto text = TakeText();
             text->get_gameObject()->SetActive(true);
+            text->get_gameObject()->set_layer(fontLayer);
             if (font)
-                text->set_font(font);
+                text->set_font(font.ptr());
+            if (fontLook)
+                text->set_fontSharedMaterial(fontLook.ptr());
+            text->set_color(Color(1, 0.92f, 0.016f, 1));
             text->set_text(what);
+            logger.info("Showing a text, {}", fontLook ? "with the game's look" : "without the game's look");
 
             Vector3 forward(0, 0, 1);
             if (auto camera = Camera::get_main())
@@ -389,19 +407,33 @@ namespace Surgeon::Effects {
             bannerWait = 2.5f;
         }
 
-        void Spray(Vector3 where) {
-            if (sparkles.empty())
-                return;
-            auto look = Looks[sparkles.front()];
-            sparkles.pop_front();
+        bool FindSparkler() {
             if (!sparkler)
                 for (auto effect : Resources::FindObjectsOfTypeAll<NoteCutParticlesEffect*>())
                     if (effect && effect->get_isActiveAndEnabled()) {
                         sparkler = effect;
                         break;
                     }
-            if (sparkler)
-                sparkler->SpawnParticles(where, Vector3(1, 0, 0), Vector3(0, 1, 0), 10, Vector3(0, 0, 0), Color32(0, look.r, look.g, look.b, 255), look.sparkles, look.pieces, 1.5f);
+            return (bool) sparkler;
+        }
+
+        void Spray(Vector3 where, Look const& look) {
+            if (FindSparkler())
+                sparkler->SpawnParticles(where, Vector3(1, 0, 0), Vector3(0, 1, 0), 10, Vector3(0, 0, 0), Color32(0, look.r, look.g, look.b, 255), look.sparkles, look.pieces, 2);
+        }
+
+        // Sparks around a glitter note on its way to the player, so you can see it coming
+        void Glitter(Note& note, NoteControllerBase* controller) {
+            if (rainbowLeft <= 0)
+                Paint(note.visuals, Fade(note.base, Color(1, 1, 1, 1), 0.3f + 0.3f * std::sin(clock * 16)));
+            if (clock < note.nextSpark || !FindSparkler() || !sparkler->_sparklesPS)
+                return;
+            note.nextSpark = clock + 0.07f;
+            auto look = Looks[note.glitter];
+            auto spark = sparkler->_sparklesPSEmitParams;
+            spark.set_position(controller->get_transform()->get_position());
+            spark.set_startColor(Color32(0, look.r, look.g, look.b, 255));
+            sparkler->_sparklesPS->Emit(spark, 5);
         }
 
         void NormalSpeed(AudioTimeSyncController* audio) {
@@ -417,8 +449,8 @@ namespace Surgeon::Effects {
             for (auto& text : texts)
                 if (text.text)
                     Object::Destroy(text.text->get_gameObject());
-            for (auto text : spareTexts)
-                if (Alive(text))
+            for (auto& text : spareTexts)
+                if (text)
                     Object::Destroy(text->get_gameObject());
             for (auto& bomb : ownBombs)
                 if (bomb)
@@ -428,6 +460,7 @@ namespace Surgeon::Effects {
             spareTexts.clear();
             spareBombs.clear();
             font = nullptr;
+            fontLook = nullptr;
             bombMesh = nullptr;
             bombLook = nullptr;
             explosion = nullptr;
@@ -613,8 +646,11 @@ namespace Surgeon::Effects {
             bomb->SetActive(false);
             spareBombs.push_back(bomb);
         }
+        std::vector<TMPro::TextMeshPro*> made;
         for (int i = 0; i < TextPool; i++)
-            FreeText(TakeText());
+            made.push_back(TakeText());
+        for (auto text : made)
+            FreeText(text);
         for (auto light : Resources::FindObjectsOfTypeAll<TubeBloomPrePassLight*>())
             if (light && light->get_isActiveAndEnabled())
                 cachedLights.push_back({light, light->get_color(), light->get_bloomFogIntensityMultiplier()});
@@ -687,6 +723,8 @@ namespace Surgeon::Effects {
             }
             if (rainbowLeft > 0)
                 Paint(note.visuals, note.left ? left : right);
+            if (note.glitter >= 0)
+                Glitter(note, controller);
             // The game switches a note's cube back on after setting the note up, so hiding it once is not enough
             if (note.bomb) {
                 Show(note.cubes, false);
@@ -733,12 +771,18 @@ namespace Surgeon::Effects {
             return;
         auto big = As<GameNoteController>(controller);
         bool bomb = big && !bombs.empty() && !bombNote && bombWait <= 0 && data->get_gameplayType().value__ == NoteData_GameplayType::Normal.value__;
-        if (rainbowLeft <= 0 && colorLeft <= 0 && ghostLeft <= 0 && disappearLeft <= 0 && !bomb)
+        bool glitter = big && !bomb && !sparkles.empty() && data->get_gameplayType().value__ == NoteData_GameplayType::Normal.value__;
+        if (rainbowLeft <= 0 && colorLeft <= 0 && ghostLeft <= 0 && disappearLeft <= 0 && !bomb && !glitter)
             return;
 
         Note note{visuals, data->get_time(), clock, color == ColorType::ColorA.value__};
         if (colorLeft > 0)
             Paint(visuals, note.left ? leftColor : rightColor);
+        if (glitter) {
+            note.base = colorLeft > 0 ? (note.left ? leftColor : rightColor) : visuals->_noteColor;
+            note.glitter = sparkles.front();
+            sparkles.pop_front();
+        }
         if (bomb) {
             Collect(note, controller);
             if ((note.bomb = MakeBomb(controller))) {
@@ -774,7 +818,10 @@ namespace Surgeon::Effects {
     }
 
     void NoteCut(GameNoteController* cut, Vector3 where) {
-        Spray(where);
+        if (auto it = notes.find(cut); it != notes.end() && it->second.glitter >= 0) {
+            auto look = Looks[std::exchange(it->second.glitter, -1)];
+            Guard("Glitter", [&]() { Spray(where, look); });
+        }
         if (!bombNote || static_cast<NoteControllerBase*>(cut) != bombNote)
             return;
         auto text = bombs.empty() ? std::string() : bombs.front();

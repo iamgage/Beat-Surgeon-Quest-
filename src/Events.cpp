@@ -43,7 +43,7 @@ namespace Surgeon::Events {
 
     int BitLook(int amount) { return amount >= 10000 ? 4 : amount >= 5000 ? 3 : amount >= 1000 ? 2 : amount >= 100 ? 1 : 0; }
 
-    Event Bits(int amount) { return {Kind::Bits, "", std::clamp(amount, 1, 1000000)}; }
+    Event Bits(int amount, std::string const& name) { return {Kind::Bits, name, std::clamp(amount, 1, 1000000)}; }
     Event Follow(std::string const& name) { return {Kind::Follow, name + " is now Following!", 0}; }
     Event Raid(std::string const& name, int viewers) { return {Kind::Raid, name + "\nis raiding!", std::clamp(viewers, 1, 100)}; }
 

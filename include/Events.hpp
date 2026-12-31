@@ -13,7 +13,7 @@ namespace Surgeon::Events {
         int count = 0;    // bits, sparkling notes or raiders
     };
 
-    Event Bits(int amount);
+    Event Bits(int amount, std::string const& name = "");
     Event Follow(std::string const& name);
     Event Raid(std::string const& name, int viewers);
     // A Twitch notice about a sub, resub, gift or raid. Empty for anything else.

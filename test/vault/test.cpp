@@ -18,7 +18,7 @@ namespace Surgeon {
     void Later(std::function<void()> run) { run(); }
     void Chat::Handle(Twitch::Message const&) {}
     void Events::Add(Event) {}
-    Events::Event Events::Bits(int) { return {}; }
+    Events::Event Events::Bits(int, std::string const&) { return {}; }
     std::optional<Events::Event> Events::Read(std::map<std::string, std::string> const&) { return {}; }
     bool Sub::Live(std::string const&) { return false; }
 }

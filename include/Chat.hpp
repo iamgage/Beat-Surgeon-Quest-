@@ -21,6 +21,8 @@ namespace Surgeon::Chat {
     void Switch(Command which, bool on);
     // The same for !notecolor, which has no channel point reward
     void SwitchNoteColor(bool on);
+    // The last command someone used and why it did or didn't start. Empty before the first one.
+    std::string Last();
     bool Paused();
     void SetPaused(bool paused);
 }

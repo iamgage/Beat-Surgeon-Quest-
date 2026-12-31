@@ -192,7 +192,7 @@ namespace Surgeon::Twitch {
             m.sub = tags["subscriber"] == "1" || founder;
             bool elsewhere = Elsewhere(tags);
             if (int bits = std::atoi(tags["bits"].c_str()); bits > 0 && !elsewhere)
-                Later([bits]() { Events::Add(Events::Bits(bits)); });
+                Later([bits, name = m.user]() { Events::Add(Events::Bits(bits, name)); });
             if (!elsewhere && m.text.find('!') != std::string::npos)
                 Later([m]() { Chat::Handle(m); });
         }

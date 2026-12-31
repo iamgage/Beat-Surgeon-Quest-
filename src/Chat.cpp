@@ -28,6 +28,14 @@ namespace Surgeon::Chat {
         bool paused = false;
         std::deque<Twitch::Message> queued;
         std::deque<Clock::time_point> ran;
+        std::string last; // the last command and what came of it, for the menu
+
+        void Note(std::string const& user, std::string const& name, std::string const& why) {
+            last = user + " used !" + name + ": " + (why.empty() ? "started" : why);
+            logger.info("{}", last);
+            if (!Effects::InMap())
+                RefreshMenus();
+        }
 
         std::string Lower(std::string text) {
             std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -208,7 +216,7 @@ namespace Surgeon::Chat {
             }
             if (!done)
                 return "could not start it";
-            logger.info("{} used {}", user, name);
+            Note(user, name, "");
             readyAt[command] = now + std::chrono::seconds(wait);
             return "";
         }
@@ -218,28 +226,32 @@ namespace Surgeon::Chat {
 
         void Extra(Twitch::Message const& m, std::string const& name, std::string const& rest) {
             using Events::Kind;
+            auto refuse = [&](std::string const& why) { Note(m.user, name, why); };
             int number = std::atoi(rest.c_str());
             Events::Event event{Kind::Follow, Cut(rest, 100), 0};
             if (name == "glitter" || name == "raid") {
                 if (number <= 0)
-                    return;
+                    return refuse(name == "glitter" ? "needs a number, like !glitter 100" : "needs a number, like !raid 20");
                 if (name == "glitter" && Clock::now() < glitterReady)
-                    return;
-                event = name == "raid" ? Events::Raid(m.user, number) : Events::Bits(std::min(number, 10000));
+                    return refuse("on cooldown");
+                event = name == "raid" ? Events::Raid(m.user, number) : Events::Bits(std::min(number, 10000), Cut(m.user, 32));
             } else if (name == "subcubes") {
                 event = {Kind::Sub, "", number > 0 ? std::min(number, 1000) : 5};
             } else if (rest.empty()) {
-                return;
+                return refuse("needs a text");
             } else if (name == "smsg") {
                 event = {Kind::Sub, m.user + "\n" + Cut(rest, 100), 5};
             }
             bool wanted = event.kind == Kind::Bits ? config.bitEffects : event.kind == Kind::Sub ? config.subEffects : event.kind == Kind::Raid ? config.raidEffects : config.followEffects;
-            if (!wanted || !Blocked().empty())
-                return;
+            if (!wanted)
+                return refuse("its effect is switched off under Commands");
+            if (auto why = Blocked(); !why.empty())
+                return refuse(why);
             auto play = [event, user = m.user, name](bool allowed) {
                 if (!allowed)
-                    logger.info("{} asked for {}: needs a Beat Surgeon supporter", user, name);
+                    Note(user, name, Account::Login().empty() ? "for Beat Surgeon supporters. Press Connect Twitch so it can check" : "only for Beat Surgeon supporters");
                 else if (Blocked().empty()) {
+                    Note(user, name, "");
                     if (name == "glitter")
                         glitterReady = Clock::now() + std::chrono::seconds(10);
                     Events::Add(event); // waits out the first seconds of a map instead of dropping the command
@@ -301,6 +313,7 @@ namespace Surgeon::Chat {
             Account::SyncRewards(true);
     }
 
+    std::string Last() { return last; }
     bool Paused() { return paused; }
     void SetPaused(bool to) { paused = to; }
 
@@ -354,7 +367,7 @@ namespace Surgeon::Chat {
         bool extra = !command && IsExtra(name);
         if (!command && !extra)
             return;
-        auto refuse = [&](std::string const& why) { logger.info("{} asked for {}: {}", m.user, name, why); };
+        auto refuse = [&](std::string const& why) { Note(m.user, name, why); };
         if (!trusted && !config.everyone && !(config.vips && m.vip) && !(config.subs && m.sub))
             return refuse("not allowed to use commands");
         if (Room::Synced() && Room::RoomCommand(name)) {

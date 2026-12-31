@@ -208,6 +208,8 @@ namespace Surgeon::Menu {
             Switch(page, 10, 38, 90, "Allow Everyone", &Config::everyone, "Allow all viewers to use !commands. You and your moderators always can");
             Switch(page, 10, 38 + Row, 90, "Allow VIPs", &Config::vips, "Allow VIP users to use !commands");
             Switch(page, 10, 38 + 2 * Row, 90, "Allow Subscribers", &Config::subs, "Allow subscribers to use !commands");
+            Text(page, 5, 64, 100, 6, 4, []() { return "Last command"; }, Gold, Side::Middle);
+            Text(page, 5, 70, 100, 11, 3.6f, []() { return Chat::Last().empty() ? "None yet" : Chat::Last(); }, Grey, Side::Middle, true);
         }
 
         void SurgeonSettings(Node page, Node keyboard) {
