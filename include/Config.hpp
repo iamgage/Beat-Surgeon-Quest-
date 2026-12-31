@@ -10,7 +10,7 @@ namespace Surgeon {
     struct CommandInfo { char const* key; char const* label; char const* hint; bool on; int cooldown; };
     // Same defaults as Beat Surgeon on PC
     inline constexpr std::array<CommandInfo, CommandCount> Commands{{
-        {"rainbow", "Rainbow and note color", "!rainbow and !notecolor <left> <right>", true, 60},
+        {"rainbow", "Rainbow", "!rainbow", true, 60},
         {"disappear", "Disappearing arrows", "!disappear", true, 60},
         {"ghost", "Ghost notes", "!ghost", true, 60},
         {"bomb", "Bomb", "!bomb and !bmsg <text>", true, 1},
@@ -28,6 +28,8 @@ namespace Surgeon {
         std::array<bool, CommandCount> points{}; // can be redeemed with channel points
         std::array<int, CommandCount> cost;
         std::string bombName = "bomb";
+        bool noteColor = true;      // !notecolor, has its own switch
+        bool twoColors = true;      // !notecolor needs two colors you can tell apart
         bool showName = true;       // the viewer's name under a !bmsg text
         bool speedExclusive = true; // one speed effect at a time
         bool everyone = true, vips = false, subs = false;

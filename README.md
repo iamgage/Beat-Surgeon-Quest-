@@ -26,7 +26,7 @@ No stream? Turn on **Try every effect in the next map** under **Settings** and p
 | Command | What it does |
 | --- | --- |
 | `!rainbow` | Notes cycle through all colors for 30 seconds |
-| `!notecolor <left> <right>` | Sets the note colors, by name or hex: `!notecolor hot pink #00ffff` |
+| `!notecolor <left> <right>` | Sets the note colors, by name or hex: `!notecolor hot pink #00ffff`. Has its own switch under **Commands**, and needs two different colors unless you turn that off |
 | `!ghost` | Hides the cubes for 30 seconds, only arrows are left |
 | `!disappear` | Arrows vanish just before you hit them for 30 seconds |
 | `!bomb`, `!bmsg <text>` | The next note looks like a bomb and shows the viewer's name or text when you cut it |

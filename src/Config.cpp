@@ -95,6 +95,10 @@ namespace Surgeon {
             if (it != d.MemberEnd() && it->value.IsInt())
                 cost[i] = std::clamp(it->value.GetInt(), 1, 1000000);
         }
+        // Before 1.2.3 !notecolor followed the rainbow switch, so it stays off for those who had that off
+        noteColor = on[Rainbow];
+        flag("noteColor", noteColor);
+        flag("twoColors", twoColors);
     }
 
     void Config::Save() const {
@@ -126,6 +130,8 @@ namespace Surgeon {
         flag("integrationApi", integrationApi);
         flag("ownRewards", ownRewards);
         flag("outline", outline);
+        flag("noteColor", noteColor);
+        flag("twoColors", twoColors);
         auto number = [&](char const* key, int value) { w.Key(key); w.Int(value); };
         number("effectSeconds", effectSeconds);
         number("flashPower", flashPower);

@@ -463,7 +463,7 @@ namespace Surgeon::Effects {
             demoNext = clock + 9;
             switch (demoStep++) {
                 case 0: if (config.on[Command::Rainbow]) Rainbow(7); break;
-                case 1: if (config.on[Command::Rainbow]) NoteColor(Color(1, 0.41f, 0.71f, 1), Color(0.25f, 0.88f, 0.82f, 1), 7); break;
+                case 1: if (config.noteColor) NoteColor(Color(1, 0.41f, 0.71f, 1), Color(0.25f, 0.88f, 0.82f, 1), 7); break;
                 case 2: if (config.on[Command::Ghost]) Ghost(7); break;
                 case 3: if (config.on[Command::Disappear]) Disappear(7); break;
                 case 4: if (config.on[Command::Bomb]) Bomb("Beat Surgeon"); break;
@@ -561,11 +561,13 @@ namespace Surgeon::Effects {
         return true;
     }
 
+    void StopNoteColor() { colorLeft = std::min(colorLeft, 0.0001f); }
+
     void Stop(Command which) {
         // The next frame sees these run out and puts the notes back
         auto end = [](float& left) { left = std::min(left, 0.0001f); };
         switch (which) {
-            case Command::Rainbow: end(rainbowLeft); end(colorLeft); break;
+            case Command::Rainbow: end(rainbowLeft); break;
             case Command::Disappear: end(disappearLeft); break;
             case Command::Ghost: end(ghostLeft); break;
             case Command::Bomb:

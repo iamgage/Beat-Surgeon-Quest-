@@ -246,6 +246,11 @@ namespace Surgeon::Menu {
         CommandTiles(groups[0], W, 12, 15);
         EventTiles(groups[0], W, 44, 15);
         Text(groups[0], 5, 60, 100, 5, 2.8f, []() { return "Green is on. Flashbang is a bright flash, turn it off if you or your viewers are sensitive to flashing lights."; }, Grey, Side::Middle);
+        Toggle(groups[0], 10, 67, 90, "Note color command", []() { return config.noteColor; }, [](bool on) {
+            Chat::SwitchNoteColor(on);
+            Refresh();
+        }, "Lets chat pick your note colors with !notecolor <left> <right>");
+        Switch(groups[0], 10, 67 + Row, 90, "Block the same color for both hands", &Config::twoColors, "Ignores a !notecolor where both notes would look the same");
         LiveServices(groups[1], keyboard);
         Text(groups[2], 5, 12, 100, 7, 4.5f, []() { return "Channel Point settings"; }, Gold, Side::Middle);
         PointTiles(groups[2], W, 21, 15, popup);

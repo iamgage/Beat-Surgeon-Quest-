@@ -18,7 +18,7 @@ namespace Surgeon {
     void Config::Save() const {}
     bool supporter = false;
     namespace Effects { bool demo = false; }
-    namespace Chat { bool Paused() { return false; } void SetPaused(bool) {} void Switch(Command, bool) {} }
+    namespace Chat { bool Paused() { return false; } void SetPaused(bool) {} void Switch(Command, bool) {} void SwitchNoteColor(bool) {} }
     namespace Twitch { std::string Clean(std::string t) { return t; } void Connect(std::string const&) {} void Disconnect() {} std::string Status() { return "Reading the chat of phoenixblaze0"; } }
     namespace Account { void SignIn() {} void SignOut() {} bool Supporter() { return supporter; } std::string Login() { return ""; } void SyncRewards(bool) {} std::string Status() { return "Signed in as phoenixblaze0. Channel points need a Twitch Affiliate or Partner channel"; } }
     namespace Links { void SignInYouTube() {} void SignOutYouTube() {} void SignInPatreon() {} void SignOutPatreon() {} std::string YouTubeStatus() { return "YouTube is not connected"; } std::string PatreonStatus() { return "Patreon is not connected"; } }

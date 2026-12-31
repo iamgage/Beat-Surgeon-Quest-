@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <chrono>
 #include <cstdlib>
 #include <deque>
@@ -41,8 +42,15 @@ namespace Surgeon::Chat {
             return words;
         }
 
+        bool IsNoteColor(std::string const& name) { return name == "notecolor" || name == "notecolour"; }
+
+        // Two colors that look the same leave no way to tell the hands apart
+        bool Alike(UnityEngine::Color const& a, UnityEngine::Color const& b) {
+            return std::max({std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b)}) < 0.1f;
+        }
+
         std::optional<Command> Which(std::string const& name) {
-            if (name == "notecolor" || name == "notecolour" || name == "rainbownotes")
+            if (IsNoteColor(name) || name == "rainbownotes")
                 return Rainbow;
             if (name == "disappearingarrows")
                 return Disappear;
@@ -80,10 +88,8 @@ namespace Surgeon::Chat {
                 if (config.bombName != "bomb")
                     add("bomb alias !" + config.bombName);
             }
-            if (config.on[Rainbow]) {
-                add("!rainbow");
-                add("!notecolor");
-            }
+            if (config.on[Rainbow]) add("!rainbow");
+            if (config.noteColor) add("!notecolor <left> <right>");
             if (config.on[Disappear]) add("!disappear");
             if (config.on[Ghost]) add("!ghost");
             if (config.on[Faster]) add("!faster");
@@ -108,6 +114,15 @@ namespace Surgeon::Chat {
             if (what == "disable" || what == "enable") {
                 paused = what == "disable";
                 Account::Say(std::string("BeatSurgeon commands are now ") + (paused ? "disabled." : "enabled."));
+            } else if (IsNoteColor(what) && words.size() >= 3) {
+                auto to = Lower(words[2]);
+                if (to == "enable" || to == "on")
+                    SwitchNoteColor(true);
+                else if (to == "disable" || to == "off")
+                    SwitchNoteColor(false);
+                else
+                    return;
+                Account::Say(std::string("BeatSurgeon set the !notecolor command to ") + (config.noteColor ? "enabled." : "disabled."));
             } else if (auto command = Which(what); command && words.size() >= 3) {
                 auto to = Lower(words[2]);
                 if (to == "enable" || to == "on")
@@ -147,7 +162,13 @@ namespace Surgeon::Chat {
                     return "ranked map";
             } else if (auto why = Blocked(); !why.empty())
                 return why;
-            if (!Room::CommandOn(Commands[command].key, config.on[command]))
+            // !notecolor shares its cooldown with !rainbow, but not its switch
+            bool noteColor = IsNoteColor(name);
+            if (noteColor && !config.noteColor)
+                return "that command is off";
+            // Hosts on older versions only list rainbow, which used to stand for both
+            bool allowed = noteColor ? Room::CommandOn("notecolor", true) || Room::CommandOn("rainbow", false) : Room::CommandOn(Commands[command].key, config.on[command]);
+            if (!allowed)
                 return "that command is off";
             auto now = Clock::now();
             int wait = Room::Cooldown(Commands[command].key);
@@ -158,10 +179,12 @@ namespace Surgeon::Chat {
             bool done = false;
             switch (command) {
                 case Rainbow:
-                    if (name.starts_with("note")) {
+                    if (noteColor) {
                         auto colors = Colors::Read(words, 1);
                         if (colors.size() < 2)
                             return "needs two colors";
+                        if (config.twoColors && Alike(colors[0], colors[1]))
+                            return "both colors are the same";
                         done = Effects::NoteColor(colors[0], colors[1], (float) config.effectSeconds);
                     } else {
                         done = Effects::Rainbow((float) config.effectSeconds);
@@ -249,13 +272,28 @@ namespace Surgeon::Chat {
         return why;
     }
 
+    // Drops what is still waiting for its turn
+    template <class F>
+    static void DropQueued(F const& matches) {
+        std::erase_if(queued, [&](auto& m) {
+            auto words = Words(m.text);
+            return !words.empty() && words[0].size() > 1 && matches(Lower(words[0].substr(1)));
+        });
+    }
+
+    void SwitchNoteColor(bool on) {
+        config.noteColor = on;
+        if (!on) {
+            DropQueued(IsNoteColor);
+            Effects::StopNoteColor();
+        }
+        config.Save();
+    }
+
     void Switch(Command which, bool on) {
         config.on[which] = on;
         if (!on) {
-            std::erase_if(queued, [&](auto& m) {
-                auto words = Words(m.text);
-                return !words.empty() && words[0].size() > 1 && Which(Lower(words[0].substr(1))) == which;
-            });
+            DropQueued([&](std::string const& name) { return !IsNoteColor(name) && Which(name) == which; });
             Effects::Stop(which);
         }
         config.Save();

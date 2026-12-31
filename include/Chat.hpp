@@ -19,6 +19,8 @@ namespace Surgeon::Chat {
     // Set by moderators with !surgeon disable, until !surgeon enable or a restart
     // Turns a command on or off everywhere: chat, channel points, and what is running right now
     void Switch(Command which, bool on);
+    // The same for !notecolor, which has no channel point reward
+    void SwitchNoteColor(bool on);
     bool Paused();
     void SetPaused(bool paused);
 }

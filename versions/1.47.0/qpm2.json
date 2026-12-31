@@ -1,7 +1,7 @@
 {
   "configVersion": "2.0.0",
   "id": "beat-surgeon",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "additionalData": {
     "description": "Beat Surgeon for Quest",
     "author": "iamgage",

@@ -28,6 +28,7 @@ namespace Surgeon::Effects {
     bool Flashbang();
     // Ends an effect that is running, and drops bombs that are still waiting
     void Stop(Command which);
+    void StopNoteColor();
 
     // The next notes you cut spray sparkles. Looks 0 to 4 are bits from few to many, 5 is a sub, 6 a raid.
     bool Sparkle(int look, int notes);

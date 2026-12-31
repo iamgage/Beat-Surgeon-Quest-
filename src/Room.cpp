@@ -301,6 +301,8 @@ namespace Surgeon::Room {
                 for (int i = 0; i < CommandCount; i++)
                     if (config.on[i])
                         w.String(Commands[i].key);
+                if (config.noteColor)
+                    w.String("notecolor");
                 w.EndArray();
                 w.Key("show_username_in_bmsg"); w.Bool(config.showName);
                 w.EndObject();
