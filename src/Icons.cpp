@@ -7,12 +7,12 @@
 #define ICON(name) PICTURE(name##_off, #name ".png") PICTURE(name##_on, #name "-on.png")
 #define PAIR(name) {{name##_off_from, name##_off_to}, {name##_on_from, name##_on_to}}
 
-ICON(rainbow) ICON(disappear) ICON(ghost) ICON(bomb) ICON(faster) ICON(superfast) ICON(slower) ICON(flashbang) ICON(bit) ICON(sub) ICON(follow) ICON(raid)
+ICON(rainbow) ICON(disappear) ICON(ghost) ICON(bomb) ICON(faster) ICON(superfast) ICON(slower) ICON(flashbang) ICON(bit) ICON(sub) ICON(follow) ICON(raid) ICON(notecolor)
 
 namespace Surgeon::Ui {
     std::span<unsigned char const> Picture(Icon icon, bool on) {
         struct Part { unsigned char const *from, *to; };
-        static Part const all[IconCount][2] = {PAIR(rainbow), PAIR(disappear), PAIR(ghost), PAIR(bomb), PAIR(faster), PAIR(superfast), PAIR(slower), PAIR(flashbang), PAIR(bit), PAIR(sub), PAIR(follow), PAIR(raid)};
+        static Part const all[IconCount][2] = {PAIR(rainbow), PAIR(disappear), PAIR(ghost), PAIR(bomb), PAIR(faster), PAIR(superfast), PAIR(slower), PAIR(flashbang), PAIR(bit), PAIR(sub), PAIR(follow), PAIR(raid), PAIR(notecolor)};
         auto& part = all[icon][on];
         return {part.from, part.to};
     }

@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw, ImageFont
 Z = 12
 out = sys.argv[1] if len(sys.argv) > 1 else "menu"
 here = os.path.dirname(os.path.abspath(__file__))
-icons = "rainbow disappear ghost bomb faster superfast slower flashbang bit sub follow raid".split()
+icons = "rainbow disappear ghost bomb faster superfast slower flashbang bit sub follow raid notecolor".split()
 font = next(f for f in ("/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf") if os.path.exists(f))
 F = lambda size: ImageFont.truetype(font, max(6, int(size * Z * 0.85)))
 rows = [json.loads(l) for l in sys.stdin]

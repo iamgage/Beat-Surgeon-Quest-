@@ -89,11 +89,19 @@ namespace Surgeon::Menu {
             }, hint);
         }
 
-        // The icons of all commands, five in the first row and three in the second, like on PC
+        // The icons of all commands, five in the first row and three in the second, like on PC.
+        // !notecolor comes last, it has a switch but no cooldown or reward of its own.
         void CommandTiles(Node page, float w, float y, float size) {
-            for (int i = 0; i < CommandCount; i++) {
-                int row = i / 5, column = i % 5, count = row ? 3 : 5;
+            for (int i = 0; i <= CommandCount; i++) {
+                int row = i / 5, column = i % 5, count = row ? 4 : 5;
                 float x = (w - (count * (size + 1) - 1)) / 2 + column * (size + 1);
+                if (i == CommandCount) {
+                    Tile(page, x, y + row * (size + 1), size, IconNoteColor, []() { return config.noteColor; }, []() {
+                        Chat::SwitchNoteColor(!config.noteColor);
+                        Refresh();
+                    }, "Enable/Disable Note Color: !notecolor <left> <right>");
+                    continue;
+                }
                 Tile(page, x, y + row * (size + 1), size, (Icon) i, [i]() { return config.on[i]; }, [i]() {
                     Chat::Switch((Command) i, !config.on[i]);
                     Refresh();
@@ -248,11 +256,7 @@ namespace Surgeon::Menu {
         CommandTiles(groups[0], W, 12, 15);
         EventTiles(groups[0], W, 44, 15);
         Text(groups[0], 5, 60, 100, 5, 2.8f, []() { return "Green is on. Flashbang is a bright flash, turn it off if you or your viewers are sensitive to flashing lights."; }, Grey, Side::Middle);
-        Toggle(groups[0], 10, 67, 90, "Note color command", []() { return config.noteColor; }, [](bool on) {
-            Chat::SwitchNoteColor(on);
-            Refresh();
-        }, "Lets chat pick your note colors with !notecolor <left> <right>");
-        Switch(groups[0], 10, 67 + Row, 90, "Block the same color for both hands", &Config::twoColors, "Ignores a !notecolor where both notes would look the same");
+        Switch(groups[0], 10, 68, 90, "Block the same color for both hands", &Config::twoColors, "Ignores a !notecolor where both notes would look the same");
         LiveServices(groups[1], keyboard);
         Text(groups[2], 5, 12, 100, 7, 4.5f, []() { return "Channel Point settings"; }, Gold, Side::Middle);
         PointTiles(groups[2], W, 21, 15, popup);

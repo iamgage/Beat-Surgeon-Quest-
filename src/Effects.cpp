@@ -75,6 +75,7 @@ namespace Surgeon::Effects {
             int glitter = -1; // the look it bursts into when cut
             float nextSpark = 0;
             Color base;
+            Color own; // what the game gave it
         };
         std::unordered_map<NoteControllerBase*, Note> notes;
         bool foundNote = false; // logged once a map
@@ -707,9 +708,11 @@ namespace Surgeon::Effects {
         }
         RunDemo();
 
+        bool wasColored = rainbowLeft > 0 || colorLeft > 0;
         bool wasGhost = ghostLeft > 0, wasDisappear = disappearLeft > 0;
         for (auto left : {&rainbowLeft, &colorLeft, &disappearLeft, &ghostLeft, &speedLeft})
             *left = std::max(0.0f, *left - passed);
+        bool colorOver = wasColored && rainbowLeft <= 0 && colorLeft <= 0;
         bool ghostOver = wasGhost && ghostLeft <= 0, disappearOver = wasDisappear && disappearLeft <= 0;
         bombWait = std::max(0.0f, bombWait - passed);
         hue = std::fmod(hue + passed * RainbowSpeed, 1.0f);
@@ -720,6 +723,10 @@ namespace Surgeon::Effects {
             if (clock - note.seenAt > 0.5f && !controller->get_gameObject()->get_activeInHierarchy()) {
                 gone.push_back(controller); // cut or missed, back in the game's pool
                 continue;
+            }
+            if (colorOver) {
+                note.base = note.own;
+                Paint(note.visuals, note.own);
             }
             if (rainbowLeft > 0)
                 Paint(note.visuals, note.left ? left : right);
@@ -776,10 +783,11 @@ namespace Surgeon::Effects {
             return;
 
         Note note{visuals, data->get_time(), clock, color == ColorType::ColorA.value__};
+        note.own = visuals->_noteColor;
         if (colorLeft > 0)
             Paint(visuals, note.left ? leftColor : rightColor);
         if (glitter) {
-            note.base = colorLeft > 0 ? (note.left ? leftColor : rightColor) : visuals->_noteColor;
+            note.base = colorLeft > 0 ? (note.left ? leftColor : rightColor) : note.own;
             note.glitter = sparkles.front();
             sparkles.pop_front();
         }

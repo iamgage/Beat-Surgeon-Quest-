@@ -16,7 +16,7 @@ namespace Surgeon::Ui {
     enum class Side { Left, Middle, Right };
     inline constexpr unsigned White = 0xFFFFFF, Grey = 0xAAAAAA, Gold = 0xFFCC44, Orange = 0xFFA500, Green = 0x00FF66;
     // The first ones match Command
-    enum Icon { IconRainbow, IconDisappear, IconGhost, IconBomb, IconFaster, IconSuperFast, IconSlower, IconFlashbang, IconBit, IconSub, IconFollow, IconRaid, IconCount };
+    enum Icon { IconRainbow, IconDisappear, IconGhost, IconBomb, IconFaster, IconSuperFast, IconSlower, IconFlashbang, IconBit, IconSub, IconFollow, IconRaid, IconNoteColor, IconCount };
 
     // A page in the middle of its parent
     Node Page(Node parent, float w, float h);
